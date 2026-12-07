@@ -16,6 +16,7 @@ import {
   registerProtocolClient,
 } from "./main/oauth";
 import { registerUpdaterIpcHandlers } from "./main/updater";
+import { closeAllDatabaseConnections } from "./ipc/database/connection-helper";
 import { getBasePath } from "./utils/path";
 
 let mainWindow: BrowserWindow | null = null;
@@ -74,6 +75,26 @@ if (!isPrimaryInstance) {
       handleProtocolUrl(url, mainWindow);
     }
   });
+
+  app.whenReady().then(async () => {
+    try {
+      nativeTheme.themeSource = "dark";
+      registerOAuthIpcHandlers(() => mainWindow);
+      registerUpdaterIpcHandlers(() => mainWindow);
+      await setupORPC();
+      createWindow();
+      if (inDevelopment) {
+        void installExtensions();
+      }
+      checkForUpdates();
+    } catch (error) {
+      console.error("Error during app initialization:", error);
+    }
+  });
+
+  app.on("before-quit", () => {
+    void closeAllDatabaseConnections();
+  });
 }
 
 function createWindow() {
@@ -106,6 +127,7 @@ function createWindow() {
     icon: appIcon,
     minHeight: 520,
     minWidth: 720,
+    show: false,
     title: "xphpMyAdmin Desktop",
     titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "hidden",
     trafficLightPosition:
@@ -172,7 +194,21 @@ function createWindow() {
     });
   }
 
+  mainWindow.once("ready-to-show", () => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      mainWindow.show();
+    }
+  });
+
+  // Safety fallback in case ready-to-show is delayed on headless/Wayland compositors
+  const showFallbackTimer = setTimeout(() => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      mainWindow.show();
+    }
+  }, 2000);
+
   mainWindow.on("closed", () => {
+    clearTimeout(showFallbackTimer);
     mainWindow = null;
   });
 }
@@ -197,6 +233,7 @@ function checkForUpdates() {
   });
 }
 
+// Register oRPC handler before creating window so renderer startup never races
 async function setupORPC() {
   const handlerModule = await import("./ipc/handler");
   const rpcHandler =
@@ -216,20 +253,6 @@ async function setupORPC() {
     rpcHandler.upgrade(serverPort);
   });
 }
-
-app.whenReady().then(async () => {
-  try {
-    nativeTheme.themeSource = "dark";
-    createWindow();
-    registerOAuthIpcHandlers(() => mainWindow);
-    registerUpdaterIpcHandlers(() => mainWindow);
-    await installExtensions();
-    checkForUpdates();
-    await setupORPC();
-  } catch (error) {
-    console.error("Error during app initialization:", error);
-  }
-});
 
 //osX only
 app.on("window-all-closed", () => {

@@ -1,5 +1,12 @@
 import type React from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { setAppLanguage } from "@/actions/language";
 import { setTheme } from "@/actions/theme";
@@ -38,37 +45,40 @@ export function SettingsProvider({
     setSettings(initial);
   }, []);
 
-  const handleUpdateSettings = (updates: Partial<AppSettings>) => {
-    const updated = updateStoredAppSettings(updates);
-    setSettings(updated);
+  const handleUpdateSettings = useCallback(
+    (updates: Partial<AppSettings>) => {
+      const updated = updateStoredAppSettings(updates);
+      setSettings(updated);
 
-    if (updates.language && updates.language !== i18n.language) {
-      setAppLanguage(updates.language, i18n);
-    }
+      if (updates.language && updates.language !== i18n.language) {
+        setAppLanguage(updates.language, i18n);
+      }
 
-    if (updates.theme) {
-      setTheme(updates.theme);
-    }
+      if (updates.theme) {
+        setTheme(updates.theme);
+      }
 
-    // Catat ke action journal & otomatis sinkronkan ke cloud untuk pengguna berlangganan
-    try {
-      recordAction({
-        action: "settings_update",
-        category: "settings",
-        details: {
-          density: updated.density,
-          editorFontSize: updated.editorFontSize,
-          language: updated.language,
-          theme: updated.theme,
-          updatedKeys: Object.keys(updates),
-        },
-      });
-    } catch (e) {
-      console.warn("Failed to record settings_update action:", e);
-    }
-  };
+      // Catat ke action journal & otomatis sinkronkan ke cloud untuk pengguna berlangganan
+      try {
+        recordAction({
+          action: "settings_update",
+          category: "settings",
+          details: {
+            density: updated.density,
+            editorFontSize: updated.editorFontSize,
+            language: updated.language,
+            theme: updated.theme,
+            updatedKeys: Object.keys(updates),
+          },
+        });
+      } catch (e) {
+        console.warn("Failed to record settings_update action:", e);
+      }
+    },
+    [i18n, recordAction]
+  );
 
-  const handleResetSettings = () => {
+  const handleResetSettings = useCallback(() => {
     const reset = resetStoredAppSettings();
     setSettings(reset);
     setAppLanguage(reset.language, i18n);
@@ -85,22 +95,32 @@ export function SettingsProvider({
     } catch (e) {
       console.warn("Failed to record settings reset action:", e);
     }
-  };
+  }, [i18n, recordAction]);
 
-  const openSettings = () => setIsSettingsOpen(true);
-  const closeSettings = () => setIsSettingsOpen(false);
+  const openSettings = useCallback(() => setIsSettingsOpen(true), []);
+  const closeSettings = useCallback(() => setIsSettingsOpen(false), []);
+
+  const contextValue = useMemo(
+    () => ({
+      closeSettings,
+      isSettingsOpen,
+      openSettings,
+      resetSettings: handleResetSettings,
+      settings,
+      updateSettings: handleUpdateSettings,
+    }),
+    [
+      closeSettings,
+      handleResetSettings,
+      handleUpdateSettings,
+      isSettingsOpen,
+      openSettings,
+      settings,
+    ]
+  );
 
   return (
-    <SettingsContext.Provider
-      value={{
-        closeSettings,
-        isSettingsOpen,
-        openSettings,
-        resetSettings: handleResetSettings,
-        settings,
-        updateSettings: handleUpdateSettings,
-      }}
-    >
+    <SettingsContext.Provider value={contextValue}>
       {children}
     </SettingsContext.Provider>
   );

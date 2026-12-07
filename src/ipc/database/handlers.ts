@@ -5,8 +5,8 @@ import { dialog } from "electron";
 import type mysql from "mysql2/promise";
 import { ipcContext } from "../context";
 import {
-  createDatabaseConnection,
   inspectSshConnection,
+  withDatabaseConnection,
 } from "./connection-helper";
 import {
   createDatabaseSchema,
@@ -25,35 +25,35 @@ export const testConnection = os
   .handler(async ({ input }) => {
     const startTime = Date.now();
     try {
-      const { conn, close } = await createDatabaseConnection(input, {
-        timeoutMs: 10000,
-      });
+      return await withDatabaseConnection(
+        input,
+        { bypassPool: true, timeoutMs: 10000 },
+        async (conn) => {
+          const [rows] = await conn.query("SELECT VERSION() as version");
+          const latencyMs = Date.now() - startTime;
+          const versionRaw =
+            Array.isArray(rows) && rows[0] && (rows[0] as any).version
+              ? String((rows[0] as any).version)
+              : "Unknown";
 
-      const [rows] = await conn.query("SELECT VERSION() as version");
-      const latencyMs = Date.now() - startTime;
-      const versionRaw =
-        Array.isArray(rows) && rows[0] && (rows[0] as any).version
-          ? String((rows[0] as any).version)
-          : "Unknown";
+          // Detect database type from version string
+          const isMariaDB = versionRaw.toLowerCase().includes("mariadb");
+          const dbType = isMariaDB ? "MariaDB" : "MySQL";
+          const version = `${dbType} ${versionRaw}`;
 
-      // Detect database type from version string
-      const isMariaDB = versionRaw.toLowerCase().includes("mariadb");
-      const dbType = isMariaDB ? "MariaDB" : "MySQL";
-      const version = `${dbType} ${versionRaw}`;
-
-      await close();
-
-      return {
-        dbType,
-        latencyMs,
-        ok: true,
-        version,
-      };
+          return {
+            dbType,
+            latencyMs,
+            ok: true as const,
+            version,
+          };
+        }
+      );
     } catch (err: any) {
       return {
         error: err?.message || String(err),
         latencyMs: Date.now() - startTime,
-        ok: false,
+        ok: false as const,
       };
     }
   });
@@ -68,7 +68,7 @@ export const testSshTunnel = os
         fingerprint: res.fingerprint,
         keyAlgorithm: res.keyAlgorithm,
         latencyMs: Date.now() - startTime,
-        ok: true,
+        ok: true as const,
       };
     } catch (err: any) {
       return {
@@ -76,7 +76,7 @@ export const testSshTunnel = os
         fingerprint: "",
         keyAlgorithm: "",
         latencyMs: Date.now() - startTime,
-        ok: false,
+        ok: false as const,
       };
     }
   });
@@ -85,26 +85,28 @@ export const getDatabases = os
   .input(databaseConnectionSchema)
   .handler(async ({ input }) => {
     try {
-      const { conn, close } = await createDatabaseConnection(input, {
-        timeoutMs: 10000,
-      });
+      return await withDatabaseConnection(
+        input,
+        { timeoutMs: 10000 },
+        async (conn) => {
+          const [rows] = await conn.query("SHOW DATABASES;");
 
-      const [rows] = await conn.query("SHOW DATABASES;");
-      await close();
-
-      const databases: string[] = [];
-      if (Array.isArray(rows)) {
-        for (const row of rows as any[]) {
-          const dbName = row.Database || row.database || Object.values(row)[0];
-          if (dbName) {
-            databases.push(String(dbName));
+          const databases: string[] = [];
+          if (Array.isArray(rows)) {
+            for (const row of rows as any[]) {
+              const dbName =
+                row.Database || row.database || Object.values(row)[0];
+              if (dbName) {
+                databases.push(String(dbName));
+              }
+            }
           }
-        }
-      }
 
-      return { databases, ok: true };
+          return { databases, ok: true as const };
+        }
+      );
     } catch (err: any) {
-      return { databases: [], error: err?.message || String(err), ok: false };
+      return { databases: [], error: err?.message || String(err), ok: false as const };
     }
   });
 
@@ -112,70 +114,71 @@ export const getTables = os
   .input(getTablesSchema)
   .handler(async ({ input }) => {
     try {
-      const { conn, close } = await createDatabaseConnection(
+      const rows = await withDatabaseConnection(
         {
           ...input.connection,
           database: input.database,
         },
-        { timeoutMs: 12000 }
-      );
-
-      let rows: any[] = [];
-      try {
-        const [statusRows] = await conn.query("SHOW TABLE STATUS;");
-        if (Array.isArray(statusRows) && statusRows.length > 0) {
-          rows = statusRows;
-        }
-      } catch {
-        // Fallback jika SHOW TABLE STATUS gagal (misal broken view)
-      }
-
-      // Jika SHOW TABLE STATUS kosong atau gagal, gunakan SHOW FULL TABLES
-      if (rows.length === 0) {
-        try {
-          const [ftRows] = await conn.query("SHOW FULL TABLES;");
-          if (Array.isArray(ftRows) && ftRows.length > 0) {
-            rows = (ftRows as any[]).map((r) => {
-              const vals = Object.values(r);
-              const tblType = vals[1] === "VIEW" ? "VIEW" : "InnoDB";
-              return {
-                Collation: "utf8mb4_general_ci",
-                Comment: vals[1] === "VIEW" ? "VIEW" : "",
-                Data_free: 0,
-                Data_length: 0,
-                Engine: tblType,
-                Index_length: 0,
-                Name: vals[0],
-                Rows: 0,
-              };
-            });
-          }
-        } catch {
-          // Fallback kedua dengan SHOW TABLES
+        { timeoutMs: 12000 },
+        async (conn) => {
+          let tableRows: any[] = [];
           try {
-            const [stRows] = await conn.query("SHOW TABLES;");
-            if (Array.isArray(stRows)) {
-              rows = (stRows as any[]).map((r) => {
-                const vals = Object.values(r);
-                return {
-                  Collation: "utf8mb4_general_ci",
-                  Comment: "",
-                  Data_free: 0,
-                  Data_length: 0,
-                  Engine: "InnoDB",
-                  Index_length: 0,
-                  Name: vals[0],
-                  Rows: 0,
-                };
-              });
+            const [statusRows] = await conn.query("SHOW TABLE STATUS;");
+            if (Array.isArray(statusRows) && statusRows.length > 0) {
+              tableRows = statusRows;
             }
           } catch {
-            // ignore
+            // Fallback jika SHOW TABLE STATUS gagal (misal broken view)
           }
-        }
-      }
 
-      await close();
+          // Jika SHOW TABLE STATUS kosong atau gagal, gunakan SHOW FULL TABLES
+          if (tableRows.length === 0) {
+            try {
+              const [ftRows] = await conn.query("SHOW FULL TABLES;");
+              if (Array.isArray(ftRows) && ftRows.length > 0) {
+                tableRows = (ftRows as any[]).map((r) => {
+                  const vals = Object.values(r);
+                  const tblType = vals[1] === "VIEW" ? "VIEW" : "InnoDB";
+                  return {
+                    Collation: "utf8mb4_general_ci",
+                    Comment: vals[1] === "VIEW" ? "VIEW" : "",
+                    Data_free: 0,
+                    Data_length: 0,
+                    Engine: tblType,
+                    Index_length: 0,
+                    Name: vals[0],
+                    Rows: 0,
+                  };
+                });
+              }
+            } catch {
+              // Fallback kedua dengan SHOW TABLES
+              try {
+                const [stRows] = await conn.query("SHOW TABLES;");
+                if (Array.isArray(stRows)) {
+                  tableRows = (stRows as any[]).map((r) => {
+                    const vals = Object.values(r);
+                    return {
+                      Collation: "utf8mb4_general_ci",
+                      Comment: "",
+                      Data_free: 0,
+                      Data_length: 0,
+                      Engine: "InnoDB",
+                      Index_length: 0,
+                      Name: vals[0],
+                      Rows: 0,
+                    };
+                  });
+                }
+              } catch {
+                // ignore
+              }
+            }
+          }
+
+          return tableRows;
+        }
+      );
 
       const tables: Array<{
         collation: string;
@@ -219,9 +222,9 @@ export const getTables = os
         }
       }
 
-      return { ok: true, tables };
+      return { ok: true as const, tables };
     } catch (err: any) {
-      return { error: err?.message || String(err), ok: false, tables: [] };
+      return { error: err?.message || String(err), ok: false as const, tables: [] };
     }
   });
 
@@ -230,53 +233,56 @@ export const executeQuery = os
   .handler(async ({ input }) => {
     const startTime = Date.now();
     try {
-      const { conn, close } = await createDatabaseConnection(
+      return await withDatabaseConnection(
         {
           ...input.connection,
           database: input.database || input.connection.database || undefined,
         },
-        { timeoutMs: 15000 }
+        {
+          discardAfterUse: /^\s*USE\b/i.test(input.query),
+          timeoutMs: 15000,
+        },
+        async (conn) => {
+          const [result, fields] = await conn.query(input.query);
+          const executionTimeMs = Date.now() - startTime;
+
+          if (Array.isArray(result)) {
+            const columns = fields
+              ? fields.map((f: any) => f.name)
+              : result[0]
+                ? Object.keys(result[0] as object)
+                : [];
+            return {
+              columns,
+              executionTimeMs,
+              ok: true as const,
+              rowCount: result.length,
+              rows: result,
+            };
+          }
+
+          const headerInfo = result as mysql.ResultSetHeader;
+          return {
+            columns: ["affectedRows", "insertId", "warningStatus"],
+            executionTimeMs,
+            ok: true as const,
+            rowCount: headerInfo.affectedRows || 0,
+            rows: [
+              {
+                affectedRows: headerInfo.affectedRows,
+                insertId: headerInfo.insertId,
+                warningStatus: headerInfo.warningStatus,
+              },
+            ],
+          };
+        }
       );
-
-      const [result, fields] = await conn.query(input.query);
-      const executionTimeMs = Date.now() - startTime;
-      await close();
-
-      if (Array.isArray(result)) {
-        const columns = fields
-          ? fields.map((f: any) => f.name)
-          : result[0]
-            ? Object.keys(result[0] as object)
-            : [];
-        return {
-          columns,
-          executionTimeMs,
-          ok: true,
-          rowCount: result.length,
-          rows: result,
-        };
-      }
-
-      const headerInfo = result as mysql.ResultSetHeader;
-      return {
-        columns: ["affectedRows", "insertId", "warningStatus"],
-        executionTimeMs,
-        ok: true,
-        rowCount: headerInfo.affectedRows || 0,
-        rows: [
-          {
-            affectedRows: headerInfo.affectedRows,
-            insertId: headerInfo.insertId,
-            warningStatus: headerInfo.warningStatus,
-          },
-        ],
-      };
     } catch (err: any) {
       return {
         columns: [],
         error: err?.message || String(err),
         executionTimeMs: Date.now() - startTime,
-        ok: false,
+        ok: false as const,
         rowCount: 0,
         rows: [],
       };
@@ -441,162 +447,191 @@ export const exportDatabase = os
   .handler(async ({ input }) => {
     const startTime = Date.now();
     try {
-      const { conn, close } = await createDatabaseConnection(
-        {
-          ...input.connection,
-          database: input.database,
-        },
-        { timeoutMs: 30000 }
-      );
+      const { dump, tableCount, totalRowsExported } =
+        await withDatabaseConnection(
+          {
+            ...input.connection,
+            database: input.database,
+          },
+          { timeoutMs: 30000 },
+          async (conn) => {
+            const [vRows] = await conn.query("SELECT VERSION() as v");
+            const srvVerRaw =
+              Array.isArray(vRows) && vRows[0]
+                ? (vRows[0] as any).v
+                : "Unknown";
 
-      const [vRows] = await conn.query("SELECT VERSION() as v");
-      const srvVerRaw =
-        Array.isArray(vRows) && vRows[0]
-          ? (vRows[0] as any).v
-          : "Unknown";
+            // Detect database type from version string
+            const isMariaDB = String(srvVerRaw)
+              .toLowerCase()
+              .includes("mariadb");
+            const dbType = isMariaDB ? "MariaDB" : "MySQL";
+            const srvVer = `${dbType} ${srvVerRaw}`;
 
-      // Detect database type from version string
-      const isMariaDB = String(srvVerRaw).toLowerCase().includes("mariadb");
-      const dbType = isMariaDB ? "MariaDB" : "MySQL";
-      const srvVer = `${dbType} ${srvVerRaw}`;
-
-      const [tRows] = await conn.query(
-        "SHOW FULL TABLES WHERE Table_type = 'BASE TABLE';"
-      );
-      const allTables: string[] = [];
-      if (Array.isArray(tRows)) {
-        for (const r of tRows as any[]) {
-          const vals = Object.values(r);
-          if (vals[0]) allTables.push(String(vals[0]));
-        }
-      }
-
-      // Filter tables if specified
-      const tablesToExport =
-        input.tables && input.tables.length > 0
-          ? allTables.filter((t) => input.tables!.includes(t))
-          : allTables;
-
-      const format = input.format || "sql";
-      const nowStr = new Date().toISOString().replace("T", " ").slice(0, 19);
-      let dump = "";
-      let totalRowsExported = 0;
-
-      if (format === "csv") {
-        for (const tbl of tablesToExport) {
-          const [dRows] = await conn.query(`SELECT * FROM \`${tbl}\`;`);
-          if (Array.isArray(dRows) && dRows.length > 0) {
-            totalRowsExported += dRows.length;
-            if (tablesToExport.length > 1) {
-              dump += `# Table: ${tbl}\n`;
-            }
-            const cols = Object.keys(dRows[0]);
-            dump += cols.map(escapeCsvValue).join(",") + "\n";
-            for (const row of dRows as any[]) {
-              dump += cols.map((c) => escapeCsvValue(row[c])).join(",") + "\n";
-            }
-            dump += "\n";
-          }
-        }
-      } else if (format === "json") {
-        const jsonExport: Record<string, any> = {
-          database: input.database,
-          exported_at: nowStr,
-          format: "json",
-          server: `${input.connection.host}:${input.connection.port}`,
-          server_version: srvVer,
-          tables: {},
-        };
-        for (const tbl of tablesToExport) {
-          const [dRows] = await conn.query(`SELECT * FROM \`${tbl}\`;`);
-          if (Array.isArray(dRows)) {
-            totalRowsExported += dRows.length;
-            jsonExport.tables[tbl] = dRows;
-          }
-        }
-        dump = JSON.stringify(jsonExport, null, 2);
-      } else if (format === "xml") {
-        dump += `<?xml version="1.0" encoding="utf-8"?>\n`;
-        dump += `<pma:phpmyadmin export_version="1.0" database="${escapeXml(input.database)}" exported_at="${nowStr}">\n`;
-        for (const tbl of tablesToExport) {
-          const [dRows] = await conn.query(`SELECT * FROM \`${tbl}\`;`);
-          if (Array.isArray(dRows)) {
-            totalRowsExported += dRows.length;
-            dump += `  <pma:table name="${escapeXml(tbl)}">\n`;
-            for (const row of dRows as any[]) {
-              dump += `    <pma:row>\n`;
-              for (const [k, v] of Object.entries(row)) {
-                dump += `      <pma:column name="${escapeXml(k)}">${escapeXml(v)}</pma:column>\n`;
-              }
-              dump += `    </pma:row>\n`;
-            }
-            dump += `  </pma:table>\n`;
-          }
-        }
-        dump += `</pma:phpmyadmin>\n`;
-      } else {
-        // Standar SQL Dump
-        dump += `-- ==========================================================\n`;
-        dump += `-- xphpMyAdmin Desktop Database Export\n`;
-        dump += `-- Host: ${input.connection.host}:${input.connection.port}\n`;
-        dump += `-- Database: \`${input.database}\`\n`;
-        dump += `-- Server Version: ${srvVer}\n`;
-        dump += `-- Waktu Ekspor: ${nowStr}\n`;
-        dump += `-- ==========================================================\n\n`;
-        dump += `SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";\n`;
-        dump += `START TRANSACTION;\n`;
-        dump += `SET time_zone = "+00:00";\n`;
-        if (input.options.disableForeignKeyChecks) {
-          dump += `SET FOREIGN_KEY_CHECKS = 0;\n\n`;
-        }
-
-        for (const tbl of tablesToExport) {
-          dump += `-- --------------------------------------------------------\n`;
-          dump += `-- Struktur tabel untuk \`${tbl}\`\n`;
-          dump += `-- --------------------------------------------------------\n`;
-
-          if (input.options.includeStructure) {
-            if (input.options.addDropTable) {
-              dump += `DROP TABLE IF EXISTS \`${tbl}\`;\n`;
-            }
-            const [cRows] = await conn.query(`SHOW CREATE TABLE \`${tbl}\`;`);
-            if (Array.isArray(cRows) && cRows[0]) {
-              const createSql = (cRows[0] as any)["Create Table"];
-              dump += `${createSql};\n\n`;
-            }
-          }
-
-          if (input.options.includeData) {
-            const [dRows] = await conn.query(`SELECT * FROM \`${tbl}\`;`);
-            if (Array.isArray(dRows) && dRows.length > 0) {
-              dump += `-- Dumping data untuk tabel \`${tbl}\` (${dRows.length} baris)\n`;
-              totalRowsExported += dRows.length;
-
-              const cols = Object.keys(dRows[0]);
-              const colsEscaped = cols.map((c) => `\`${c}\``).join(", ");
-
-              const chunkSize = 200;
-              for (let i = 0; i < dRows.length; i += chunkSize) {
-                const chunk = dRows.slice(i, i + chunkSize);
-                dump += `INSERT INTO \`${tbl}\` (${colsEscaped}) VALUES\n`;
-                const valueLines = chunk.map((row: any) => {
-                  const vals = cols.map((c) => escapeSqlValue(row[c]));
-                  return `(${vals.join(", ")})`;
-                });
-                dump += valueLines.join(",\n") + `;\n\n`;
+            const [tRows] = await conn.query(
+              "SHOW FULL TABLES WHERE Table_type = 'BASE TABLE';"
+            );
+            const allTables: string[] = [];
+            if (Array.isArray(tRows)) {
+              for (const r of tRows as any[]) {
+                const vals = Object.values(r);
+                if (vals[0]) allTables.push(String(vals[0]));
               }
             }
+
+            // Filter tables if specified
+            const tablesToExport =
+              input.tables && input.tables.length > 0
+                ? allTables.filter((t) => input.tables!.includes(t))
+                : allTables;
+
+            const format = input.format || "sql";
+            const nowStr = new Date()
+              .toISOString()
+              .replace("T", " ")
+              .slice(0, 19);
+            const dumpChunks: string[] = [];
+            let rowsCount = 0;
+
+            if (format === "csv") {
+              for (const tbl of tablesToExport) {
+                const [dRows] = await conn.query(`SELECT * FROM \`${tbl}\`;`);
+                if (Array.isArray(dRows) && dRows.length > 0) {
+                  rowsCount += dRows.length;
+                  if (tablesToExport.length > 1) {
+                    dumpChunks.push(`# Table: ${tbl}\n`);
+                  }
+                  const cols = Object.keys(dRows[0]);
+                  dumpChunks.push(`${cols.map(escapeCsvValue).join(",")}\n`);
+                  for (const row of dRows as any[]) {
+                    dumpChunks.push(
+                      `${cols.map((c) => escapeCsvValue(row[c])).join(",")}\n`
+                    );
+                  }
+                  dumpChunks.push("\n");
+                }
+              }
+            } else if (format === "json") {
+              const jsonExport: Record<string, any> = {
+                database: input.database,
+                exported_at: nowStr,
+                format: "json",
+                server: `${input.connection.host}:${input.connection.port}`,
+                server_version: srvVer,
+                tables: {},
+              };
+              for (const tbl of tablesToExport) {
+                const [dRows] = await conn.query(`SELECT * FROM \`${tbl}\`;`);
+                if (Array.isArray(dRows)) {
+                  rowsCount += dRows.length;
+                  jsonExport.tables[tbl] = dRows;
+                }
+              }
+              dumpChunks.push(JSON.stringify(jsonExport, null, 2));
+            } else if (format === "xml") {
+              dumpChunks.push(`<?xml version="1.0" encoding="utf-8"?>\n`);
+              dumpChunks.push(
+                `<pma:phpmyadmin export_version="1.0" database="${escapeXml(input.database)}" exported_at="${nowStr}">\n`
+              );
+              for (const tbl of tablesToExport) {
+                const [dRows] = await conn.query(`SELECT * FROM \`${tbl}\`;`);
+                if (Array.isArray(dRows)) {
+                  rowsCount += dRows.length;
+                  dumpChunks.push(`  <pma:table name="${escapeXml(tbl)}">\n`);
+                  for (const row of dRows as any[]) {
+                    dumpChunks.push("    <pma:row>\n");
+                    for (const [k, v] of Object.entries(row)) {
+                      dumpChunks.push(
+                        `      <pma:column name="${escapeXml(k)}">${escapeXml(v)}</pma:column>\n`
+                      );
+                    }
+                    dumpChunks.push("    </pma:row>\n");
+                  }
+                  dumpChunks.push("  </pma:table>\n");
+                }
+              }
+              dumpChunks.push("</pma:phpmyadmin>\n");
+            } else {
+              // Standar SQL Dump
+              dumpChunks.push(
+                "-- ==========================================================\n",
+                "-- xphpMyAdmin Desktop Database Export\n",
+                `-- Host: ${input.connection.host}:${input.connection.port}\n`,
+                `-- Database: \`${input.database}\`\n`,
+                `-- Server Version: ${srvVer}\n`,
+                `-- Waktu Ekspor: ${nowStr}\n`,
+                "-- ==========================================================\n\n",
+                'SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";\n',
+                "START TRANSACTION;\n",
+                'SET time_zone = "+00:00";\n'
+              );
+              if (input.options.disableForeignKeyChecks) {
+                dumpChunks.push("SET FOREIGN_KEY_CHECKS = 0;\n\n");
+              }
+
+              for (const tbl of tablesToExport) {
+                dumpChunks.push(
+                  "-- --------------------------------------------------------\n",
+                  `-- Struktur tabel untuk \`${tbl}\`\n`,
+                  "-- --------------------------------------------------------\n"
+                );
+
+                if (input.options.includeStructure) {
+                  if (input.options.addDropTable) {
+                    dumpChunks.push(`DROP TABLE IF EXISTS \`${tbl}\`;\n`);
+                  }
+                  const [cRows] = await conn.query(
+                    `SHOW CREATE TABLE \`${tbl}\`;`
+                  );
+                  if (Array.isArray(cRows) && cRows[0]) {
+                    const createSql = (cRows[0] as any)["Create Table"];
+                    dumpChunks.push(`${createSql};\n\n`);
+                  }
+                }
+
+                if (input.options.includeData) {
+                  const [dRows] = await conn.query(`SELECT * FROM \`${tbl}\`;`);
+                  if (Array.isArray(dRows) && dRows.length > 0) {
+                    dumpChunks.push(
+                      `-- Dumping data untuk tabel \`${tbl}\` (${dRows.length} baris)\n`
+                    );
+                    rowsCount += dRows.length;
+
+                    const cols = Object.keys(dRows[0]);
+                    const colsEscaped = cols.map((c) => `\`${c}\``).join(", ");
+
+                    const chunkSize = 200;
+                    for (let i = 0; i < dRows.length; i += chunkSize) {
+                      const chunk = dRows.slice(i, i + chunkSize);
+                      dumpChunks.push(
+                        `INSERT INTO \`${tbl}\` (${colsEscaped}) VALUES\n`
+                      );
+                      const valueLines = chunk.map((row: any) => {
+                        const vals = cols.map((c) => escapeSqlValue(row[c]));
+                        return `(${vals.join(", ")})`;
+                      });
+                      dumpChunks.push(`${valueLines.join(",\n")};\n\n`);
+                    }
+                  }
+                }
+              }
+
+              if (input.options.disableForeignKeyChecks) {
+                dumpChunks.push("SET FOREIGN_KEY_CHECKS = 1;\n");
+              }
+              dumpChunks.push("COMMIT;\n");
+              dumpChunks.push(
+                `-- Ekspor selesai: ${tablesToExport.length} tabel, ${rowsCount} baris.\n`
+              );
+            }
+
+            return {
+              dump: dumpChunks.join(""),
+              tableCount: tablesToExport.length,
+              totalRowsExported: rowsCount,
+            };
           }
-        }
-
-        if (input.options.disableForeignKeyChecks) {
-          dump += `SET FOREIGN_KEY_CHECKS = 1;\n`;
-        }
-        dump += `COMMIT;\n`;
-        dump += `-- Ekspor selesai: ${tablesToExport.length} tabel, ${totalRowsExported} baris.\n`;
-      }
-
-      await close();
+        );
 
       const durationMs = Date.now() - startTime;
       const sizeBytes = Buffer.byteLength(dump, "utf-8");
@@ -606,30 +641,30 @@ export const exportDatabase = os
         return {
           durationMs,
           filePath: input.filePath,
-          ok: true,
+          ok: true as const,
           rowCount: totalRowsExported,
           sizeBytes,
           sqlDump:
             dump.length > 100000
-              ? dump.slice(0, 100000) + "\n-- [Truncated for preview]"
+              ? `${dump.slice(0, 100000)}\n-- [Truncated for preview]`
               : dump,
-          tableCount: tablesToExport.length,
+          tableCount,
         };
       }
 
       return {
         durationMs,
-        ok: true,
+        ok: true as const,
         rowCount: totalRowsExported,
         sizeBytes,
         sqlDump: dump,
-        tableCount: tablesToExport.length,
+        tableCount,
       };
     } catch (err: any) {
       return {
         durationMs: Date.now() - startTime,
         error: err?.message || String(err),
-        ok: false,
+        ok: false as const,
         rowCount: 0,
         sizeBytes: 0,
         tableCount: 0,
@@ -659,7 +694,7 @@ export const importDatabase = os
         return {
           durationMs: 0,
           error: "Konten berkas/skrip kosong atau tidak dapat dibaca.",
-          ok: false,
+          ok: false as const,
           statementsExecuted: 0,
         };
       }
@@ -674,118 +709,118 @@ export const importDatabase = os
               ? "xml"
               : "sql");
 
-      const { conn, close } = await createDatabaseConnection(
+      const importRes = await withDatabaseConnection(
         {
           ...input.connection,
           database: input.database || input.connection.database || undefined,
         },
-        { multipleStatements: true, timeoutMs: 90000 }
-      );
+        { multipleStatements: true, timeoutMs: 90000 },
+        async (conn) => {
+          let statementsExecuted = 0;
 
-      let statementsExecuted = 0;
+          if (format === "csv") {
+            const rows = parseCsv(rawContent);
+            if (rows.length < 2) {
+              return {
+                durationMs: Date.now() - startTime,
+                error:
+                  "Format CSV membutuhkan setidaknya baris header dan 1 baris data.",
+                ok: false as const,
+                statementsExecuted: 0,
+              };
+            }
 
-      if (format === "csv") {
-        const rows = parseCsv(rawContent);
-        if (rows.length < 2) {
-          await close();
-          return {
-            durationMs: Date.now() - startTime,
-            error: "Format CSV membutuhkan setidaknya baris header dan 1 baris data.",
-            ok: false,
-            statementsExecuted: 0,
-          };
-        }
-
-        const headers = rows[0].map((h) =>
-          h.trim().replace(/^['"`]|['"`]$/g, "")
-        );
-        const dataRows = rows.slice(1);
-        const targetTbl =
-          input.targetTable ||
-          (input.filePath
-            ? path.basename(input.filePath, path.extname(input.filePath))
-            : "imported_table");
-
-        const colsEscaped = headers.map((h) => `\`${h}\``).join(", ");
-        const chunkSize = 100;
-
-        for (let i = 0; i < dataRows.length; i += chunkSize) {
-          const chunk = dataRows.slice(i, i + chunkSize);
-          const valueList = chunk.map((r) => {
-            const vals = headers.map((_, colIdx) =>
-              escapeSqlValue(r[colIdx] ?? null)
+            const headers = rows[0].map((h) =>
+              h.trim().replace(/^['"`]|['"`]$/g, "")
             );
-            return `(${vals.join(", ")})`;
-          });
-          const insertSql = `INSERT INTO \`${targetTbl}\` (${colsEscaped}) VALUES ${valueList.join(", ")};`;
-          await conn.query(insertSql);
-          statementsExecuted += chunk.length;
-        }
-      } else if (format === "json") {
-        const parsed = JSON.parse(rawContent);
-        if (parsed.tables && typeof parsed.tables === "object") {
-          for (const [tblName, rows] of Object.entries(parsed.tables)) {
-            if (Array.isArray(rows) && rows.length > 0) {
-              const cols = Object.keys(rows[0]);
+            const dataRows = rows.slice(1);
+            const targetTbl =
+              input.targetTable ||
+              (input.filePath
+                ? path.basename(input.filePath, path.extname(input.filePath))
+                : "imported_table");
+
+            const colsEscaped = headers.map((h) => `\`${h}\``).join(", ");
+            const chunkSize = 100;
+
+            for (let i = 0; i < dataRows.length; i += chunkSize) {
+              const chunk = dataRows.slice(i, i + chunkSize);
+              const valueList = chunk.map((r) => {
+                const vals = headers.map((_, colIdx) =>
+                  escapeSqlValue(r[colIdx] ?? null)
+                );
+                return `(${vals.join(", ")})`;
+              });
+              const insertSql = `INSERT INTO \`${targetTbl}\` (${colsEscaped}) VALUES ${valueList.join(", ")};`;
+              await conn.query(insertSql);
+              statementsExecuted += chunk.length;
+            }
+          } else if (format === "json") {
+            const parsed = JSON.parse(rawContent);
+            if (parsed.tables && typeof parsed.tables === "object") {
+              for (const [tblName, rows] of Object.entries(parsed.tables)) {
+                if (Array.isArray(rows) && rows.length > 0) {
+                  const cols = Object.keys(rows[0]);
+                  const colsEscaped = cols.map((c) => `\`${c}\``).join(", ");
+                  const chunkSize = 100;
+                  for (let i = 0; i < rows.length; i += chunkSize) {
+                    const chunk = rows.slice(i, i + chunkSize);
+                    const values = chunk.map((r: any) => {
+                      const vals = cols.map((c) => escapeSqlValue(r[c]));
+                      return `(${vals.join(", ")})`;
+                    });
+                    await conn.query(
+                      `INSERT INTO \`${tblName}\` (${colsEscaped}) VALUES ${values.join(", ")};`
+                    );
+                    statementsExecuted += chunk.length;
+                  }
+                }
+              }
+            } else if (Array.isArray(parsed) && parsed.length > 0) {
+              const targetTbl =
+                input.targetTable ||
+                (input.filePath
+                  ? path.basename(input.filePath, path.extname(input.filePath))
+                  : "imported_table");
+              const cols = Object.keys(parsed[0]);
               const colsEscaped = cols.map((c) => `\`${c}\``).join(", ");
               const chunkSize = 100;
-              for (let i = 0; i < rows.length; i += chunkSize) {
-                const chunk = rows.slice(i, i + chunkSize);
+              for (let i = 0; i < parsed.length; i += chunkSize) {
+                const chunk = parsed.slice(i, i + chunkSize);
                 const values = chunk.map((r: any) => {
                   const vals = cols.map((c) => escapeSqlValue(r[c]));
                   return `(${vals.join(", ")})`;
                 });
                 await conn.query(
-                  `INSERT INTO \`${tblName}\` (${colsEscaped}) VALUES ${values.join(", ")};`
+                  `INSERT INTO \`${targetTbl}\` (${colsEscaped}) VALUES ${values.join(", ")};`
                 );
                 statementsExecuted += chunk.length;
               }
             }
+          } else {
+            // SQL Execution
+            await conn.query(rawContent);
+            statementsExecuted = rawContent
+              .split(";")
+              .map((s: string) => s.trim())
+              .filter((s: string) => s.length > 0 && !s.startsWith("--")).length;
           }
-        } else if (Array.isArray(parsed) && parsed.length > 0) {
-          const targetTbl =
-            input.targetTable ||
-            (input.filePath
-              ? path.basename(input.filePath, path.extname(input.filePath))
-              : "imported_table");
-          const cols = Object.keys(parsed[0]);
-          const colsEscaped = cols.map((c) => `\`${c}\``).join(", ");
-          const chunkSize = 100;
-          for (let i = 0; i < parsed.length; i += chunkSize) {
-            const chunk = parsed.slice(i, i + chunkSize);
-            const values = chunk.map((r: any) => {
-              const vals = cols.map((c) => escapeSqlValue(r[c]));
-              return `(${vals.join(", ")})`;
-            });
-            await conn.query(
-              `INSERT INTO \`${targetTbl}\` (${colsEscaped}) VALUES ${values.join(", ")};`
-            );
-            statementsExecuted += chunk.length;
-          }
+
+          return {
+            durationMs: Date.now() - startTime,
+            ok: true as const,
+            sizeBytes: Buffer.byteLength(rawContent, "utf-8"),
+            statementsExecuted,
+          };
         }
-      } else {
-        // SQL Execution
-        await conn.query(rawContent);
-        statementsExecuted = rawContent
-          .split(";")
-          .map((s: string) => s.trim())
-          .filter((s: string) => s.length > 0 && !s.startsWith("--")).length;
-      }
+      );
 
-      await close();
-
-      const durationMs = Date.now() - startTime;
-      return {
-        durationMs,
-        ok: true,
-        sizeBytes: Buffer.byteLength(rawContent, "utf-8"),
-        statementsExecuted,
-      };
+      return importRes;
     } catch (err: any) {
       return {
         durationMs: Date.now() - startTime,
         error: err?.message || String(err),
-        ok: false,
+        ok: false as const,
         statementsExecuted: 0,
       };
     }
@@ -795,13 +830,16 @@ export const getServerStatus = os
   .input(databaseConnectionSchema)
   .handler(async ({ input }) => {
     try {
-      const { conn, close } = await createDatabaseConnection(input, {
-        timeoutMs: 8000,
-      });
-
-      const [statusRows] = await conn.query("SHOW GLOBAL STATUS;");
-      const [processRows] = await conn.query("SHOW FULL PROCESSLIST;");
-      await close();
+      const [statusRows, processRows] = await withDatabaseConnection(
+        input,
+        { timeoutMs: 8000 },
+        async (conn) => {
+          return Promise.all([
+            conn.query("SHOW GLOBAL STATUS;").then(([r]) => r),
+            conn.query("SHOW FULL PROCESSLIST;").then(([r]) => r),
+          ]);
+        }
+      );
 
       const statusMap: Record<string, string> = {};
       if (Array.isArray(statusRows)) {
@@ -829,7 +867,7 @@ export const getServerStatus = os
         bytesReceived: Number(statusMap.Bytes_received || 0),
         bytesSent: Number(statusMap.Bytes_sent || 0),
         connections: Number(statusMap.Connections || 0),
-        ok: true,
+        ok: true as const,
         processes,
         questions: Number(statusMap.Questions || 0),
         threadsConnected: Number(statusMap.Threads_connected || 0),
@@ -842,7 +880,7 @@ export const getServerStatus = os
         bytesSent: 0,
         connections: 0,
         error: err?.message || String(err),
-        ok: false,
+        ok: false as const,
         processes: [],
         questions: 0,
         threadsConnected: 0,
@@ -856,52 +894,55 @@ export const getUserAccounts = os
   .input(databaseConnectionSchema)
   .handler(async ({ input }) => {
     try {
-      const { conn, close } = await createDatabaseConnection(input, {
-        timeoutMs: 8000,
-      });
+      const users = await withDatabaseConnection(
+        input,
+        { timeoutMs: 8000 },
+        async (conn) => {
+          let list: Array<{
+            accountLocked: boolean;
+            host: string;
+            passwordExpired: boolean;
+            plugin: string;
+            user: string;
+          }> = [];
 
-      let users: Array<{
-        accountLocked: boolean;
-        host: string;
-        passwordExpired: boolean;
-        plugin: string;
-        user: string;
-      }> = [];
+          try {
+            const [rows] = await conn.query(
+              "SELECT User, Host, IFNULL(plugin, 'native') as plugin, IFNULL(account_locked, 'N') as account_locked, IFNULL(password_expired, 'N') as password_expired FROM mysql.user ORDER BY User, Host;"
+            );
+            if (Array.isArray(rows)) {
+              list = (rows as any[]).map((r) => ({
+                accountLocked: r.account_locked === "Y",
+                host: String(r.Host || "%"),
+                passwordExpired: r.password_expired === "Y",
+                plugin: String(r.plugin || "mysql_native_password"),
+                user: String(r.User || ""),
+              }));
+            }
+          } catch {
+            const [rows] = await conn.query("SELECT USER() as curUser;");
+            if (Array.isArray(rows) && rows[0]) {
+              const cur = String((rows[0] as any).curUser || "");
+              const [u, h] = cur.split("@");
+              list = [
+                {
+                  accountLocked: false,
+                  host: h || "localhost",
+                  passwordExpired: false,
+                  plugin: "default",
+                  user: u || input.user,
+                },
+              ];
+            }
+          }
 
-      try {
-        const [rows] = await conn.query(
-          "SELECT User, Host, IFNULL(plugin, 'native') as plugin, IFNULL(account_locked, 'N') as account_locked, IFNULL(password_expired, 'N') as password_expired FROM mysql.user ORDER BY User, Host;"
-        );
-        if (Array.isArray(rows)) {
-          users = (rows as any[]).map((r) => ({
-            accountLocked: r.account_locked === "Y",
-            host: String(r.Host || "%"),
-            passwordExpired: r.password_expired === "Y",
-            plugin: String(r.plugin || "mysql_native_password"),
-            user: String(r.User || ""),
-          }));
+          return list;
         }
-      } catch {
-        const [rows] = await conn.query("SELECT USER() as curUser;");
-        if (Array.isArray(rows) && rows[0]) {
-          const cur = String((rows[0] as any).curUser || "");
-          const [u, h] = cur.split("@");
-          users = [
-            {
-              accountLocked: false,
-              host: h || "localhost",
-              passwordExpired: false,
-              plugin: "default",
-              user: u || input.user,
-            },
-          ];
-        }
-      }
+      );
 
-      await close();
-      return { ok: true, users };
+      return { ok: true as const, users };
     } catch (err: any) {
-      return { error: err?.message || String(err), ok: false, users: [] };
+      return { error: err?.message || String(err), ok: false as const, users: [] };
     }
   });
 
@@ -909,12 +950,11 @@ export const getServerVariables = os
   .input(databaseConnectionSchema)
   .handler(async ({ input }) => {
     try {
-      const { conn, close } = await createDatabaseConnection(input, {
-        timeoutMs: 8000,
-      });
-
-      const [rows] = await conn.query("SHOW GLOBAL VARIABLES;");
-      await close();
+      const [rows] = await withDatabaseConnection(
+        input,
+        { timeoutMs: 8000 },
+        (conn) => conn.query("SHOW GLOBAL VARIABLES;")
+      );
 
       const variables: Array<{ name: string; value: string }> = [];
       if (Array.isArray(rows)) {
@@ -926,9 +966,9 @@ export const getServerVariables = os
           }
         }
       }
-      return { ok: true, variables };
+      return { ok: true as const, variables };
     } catch (err: any) {
-      return { error: err?.message || String(err), ok: false, variables: [] };
+      return { error: err?.message || String(err), ok: false as const, variables: [] };
     }
   });
 
@@ -936,12 +976,11 @@ export const getServerEngines = os
   .input(databaseConnectionSchema)
   .handler(async ({ input }) => {
     try {
-      const { conn, close } = await createDatabaseConnection(input, {
-        timeoutMs: 8000,
-      });
-
-      const [rows] = await conn.query("SHOW ENGINES;");
-      await close();
+      const [rows] = await withDatabaseConnection(
+        input,
+        { timeoutMs: 8000 },
+        (conn) => conn.query("SHOW ENGINES;")
+      );
 
       const engines: Array<{
         comment: string;
@@ -964,9 +1003,9 @@ export const getServerEngines = os
           });
         }
       }
-      return { engines, ok: true };
+      return { engines, ok: true as const };
     } catch (err: any) {
-      return { engines: [], error: err?.message || String(err), ok: false };
+      return { engines: [], error: err?.message || String(err), ok: false as const };
     }
   });
 
@@ -974,12 +1013,11 @@ export const getServerCharsets = os
   .input(databaseConnectionSchema)
   .handler(async ({ input }) => {
     try {
-      const { conn, close } = await createDatabaseConnection(input, {
-        timeoutMs: 8000,
-      });
-
-      const [rows] = await conn.query("SHOW CHARACTER SET;");
-      await close();
+      const [rows] = await withDatabaseConnection(
+        input,
+        { timeoutMs: 8000 },
+        (conn) => conn.query("SHOW CHARACTER SET;")
+      );
 
       const charsets: Array<{
         charset: string;
@@ -1000,9 +1038,9 @@ export const getServerCharsets = os
           });
         }
       }
-      return { charsets, ok: true };
+      return { charsets, ok: true as const };
     } catch (err: any) {
-      return { charsets: [], error: err?.message || String(err), ok: false };
+      return { charsets: [], error: err?.message || String(err), ok: false as const };
     }
   });
 
@@ -1010,12 +1048,11 @@ export const getServerPlugins = os
   .input(databaseConnectionSchema)
   .handler(async ({ input }) => {
     try {
-      const { conn, close } = await createDatabaseConnection(input, {
-        timeoutMs: 8000,
-      });
-
-      const [rows] = await conn.query("SHOW PLUGINS;");
-      await close();
+      const [rows] = await withDatabaseConnection(
+        input,
+        { timeoutMs: 8000 },
+        (conn) => conn.query("SHOW PLUGINS;")
+      );
 
       const plugins: Array<{
         library: string;
@@ -1036,9 +1073,9 @@ export const getServerPlugins = os
           });
         }
       }
-      return { ok: true, plugins };
+      return { ok: true as const, plugins };
     } catch (err: any) {
-      return { error: err?.message || String(err), ok: false, plugins: [] };
+      return { error: err?.message || String(err), ok: false as const, plugins: [] };
     }
   });
 
@@ -1046,23 +1083,21 @@ export const createDatabase = os
   .input(createDatabaseSchema)
   .handler(async ({ input }) => {
     try {
-      const { conn, close } = await createDatabaseConnection(
-        input.connection,
-        { timeoutMs: 8000 }
-      );
-
       const collationClause = input.collation
         ? ` COLLATE ${input.collation}`
         : "";
-      await conn.query(`CREATE DATABASE \`${input.name}\`${collationClause};`);
-      await close();
+      await withDatabaseConnection(
+        input.connection,
+        { timeoutMs: 8000 },
+        (conn) => conn.query(`CREATE DATABASE \`${input.name}\`${collationClause};`)
+      );
 
-      return { name: input.name, ok: true };
+      return { name: input.name, ok: true as const };
     } catch (err: any) {
       return {
         error: err?.message || String(err),
         name: input.name,
-        ok: false,
+        ok: false as const,
       };
     }
   });
@@ -1071,20 +1106,18 @@ export const dropDatabase = os
   .input(dropDatabaseSchema)
   .handler(async ({ input }) => {
     try {
-      const { conn, close } = await createDatabaseConnection(
+      await withDatabaseConnection(
         input.connection,
-        { timeoutMs: 8000 }
+        { timeoutMs: 8000 },
+        (conn) => conn.query(`DROP DATABASE \`${input.name}\`;`)
       );
 
-      await conn.query(`DROP DATABASE \`${input.name}\`;`);
-      await close();
-
-      return { name: input.name, ok: true };
+      return { name: input.name, ok: true as const };
     } catch (err: any) {
       return {
         error: err?.message || String(err),
         name: input.name,
-        ok: false,
+        ok: false as const,
       };
     }
   });

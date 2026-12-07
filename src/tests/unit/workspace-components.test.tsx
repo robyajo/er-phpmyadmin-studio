@@ -1,5 +1,6 @@
 import { AppMenubar } from "@/components/workspace/app-menubar";
 import { InsertTab } from "@/components/workspace/tabs/insert-tab";
+import { SqlTab } from "@/components/workspace/tabs/sql-tab";
 import { fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ConnectionGrid } from "@/components/workspace/connection/connection-grid";
@@ -676,5 +677,40 @@ describe("Workspace Components", () => {
     expect(getByText("Koneksi")).toBeInTheDocument();
     expect(getByText("Tampilan")).toBeInTheDocument();
     expect(getByText("Bantuan")).toBeInTheDocument();
+  });
+
+  it("paginates large SQL result sets in SqlTab to keep rendering fast", () => {
+    const rows = Array.from({ length: 120 }, (_, i) => ({
+      id: i + 1,
+      name: `row-item-${i + 1}`,
+    }));
+
+    const { getByText, queryByText, getByDisplayValue } = render(
+      <SqlTab
+        currentSelectedDatabase="db_test"
+        isExecutingQuery={false}
+        isLoadingTables={false}
+        isSqlConsoleExpanded={true}
+        onExecuteQuery={vi.fn()}
+        queryResults={{
+          columns: ["id", "name"],
+          executionTimeMs: 12,
+          ok: true,
+          rowCount: 120,
+          rows,
+        }}
+        selectedTable="users"
+        setIsSqlConsoleExpanded={vi.fn()}
+        setSqlQuery={vi.fn()}
+        sqlQuery="SELECT * FROM users;"
+      />
+    );
+
+    // Default page size is 50: row 1 and 50 are rendered, row 51 is not yet in DOM
+    expect(getByText("row-item-1")).toBeInTheDocument();
+    expect(getByText("row-item-50")).toBeInTheDocument();
+    expect(queryByText("row-item-51")).toBeNull();
+    expect(getByText("1/3")).toBeInTheDocument();
+    expect(getByDisplayValue("50 / hal")).toBeInTheDocument();
   });
 });

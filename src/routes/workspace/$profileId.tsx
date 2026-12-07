@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   createDatabaseAction,
@@ -24,35 +24,128 @@ import {
   getFallbackQueryResults,
   getFallbackTablesForDb,
 } from "@/components/workspace/constants";
-import { InsertTab } from "@/components/workspace/tabs/insert-tab";
 import { ExplorerSidebar } from "@/components/workspace/explorer/explorer-sidebar";
-import { SettingsView } from "@/components/workspace/settings/settings-view";
 import { ConfirmDialog } from "@/components/workspace/modals/confirm-dialog";
-import { CreateDatabaseModal } from "@/components/workspace/modals/create-database-modal";
-import { ExportModal } from "@/components/workspace/modals/export-modal";
-import { ImportModal } from "@/components/workspace/modals/import-modal";
-import { InsertRowModal } from "@/components/workspace/modals/insert-row-modal";
-import { TableStructureModal } from "@/components/workspace/modals/table-structure-modal";
-import { CharsetsTab } from "@/components/workspace/tabs/charsets-tab";
-import { DatabasesTab } from "@/components/workspace/tabs/databases-tab";
-import { EnginesTab } from "@/components/workspace/tabs/engines-tab";
-import { ExportTab } from "@/components/workspace/tabs/export-tab";
-import { ImportTab } from "@/components/workspace/tabs/import-tab";
-import { OperationsTab } from "@/components/workspace/tabs/operations-tab";
-import { PluginsTab } from "@/components/workspace/tabs/plugins-tab";
-import { RoutinesTab } from "@/components/workspace/tabs/routines-tab";
-import { SearchTab } from "@/components/workspace/tabs/search-tab";
-import { SqlTab } from "@/components/workspace/tabs/sql-tab";
-import { StatusTab } from "@/components/workspace/tabs/status-tab";
 import { BrowseTab } from "@/components/workspace/tabs/browse-tab";
-import { ChartModal } from "@/components/workspace/modals/chart-modal";
-import { CreatePhpCodeModal } from "@/components/workspace/modals/create-php-code-modal";
-import { CreateViewModal } from "@/components/workspace/modals/create-view-modal";
-import { EditRowModal } from "@/components/workspace/modals/edit-row-modal";
-import { ExplainSqlModal } from "@/components/workspace/modals/explain-sql-modal";
+import { SqlTab } from "@/components/workspace/tabs/sql-tab";
 import { StructureTab } from "@/components/workspace/tabs/structure-tab";
-import { UsersTab } from "@/components/workspace/tabs/users-tab";
-import { VariablesTab } from "@/components/workspace/tabs/variables-tab";
+import { DatabasesTab } from "@/components/workspace/tabs/databases-tab";
+
+const InsertTab = lazy(() =>
+  import("@/components/workspace/tabs/insert-tab").then((m) => ({
+    default: m.InsertTab,
+  }))
+);
+const SettingsView = lazy(() =>
+  import("@/components/workspace/settings/settings-view").then((m) => ({
+    default: m.SettingsView,
+  }))
+);
+const CreateDatabaseModal = lazy(() =>
+  import("@/components/workspace/modals/create-database-modal").then((m) => ({
+    default: m.CreateDatabaseModal,
+  }))
+);
+const ExportModal = lazy(() =>
+  import("@/components/workspace/modals/export-modal").then((m) => ({
+    default: m.ExportModal,
+  }))
+);
+const ImportModal = lazy(() =>
+  import("@/components/workspace/modals/import-modal").then((m) => ({
+    default: m.ImportModal,
+  }))
+);
+const InsertRowModal = lazy(() =>
+  import("@/components/workspace/modals/insert-row-modal").then((m) => ({
+    default: m.InsertRowModal,
+  }))
+);
+const TableStructureModal = lazy(() =>
+  import("@/components/workspace/modals/table-structure-modal").then((m) => ({
+    default: m.TableStructureModal,
+  }))
+);
+const CharsetsTab = lazy(() =>
+  import("@/components/workspace/tabs/charsets-tab").then((m) => ({
+    default: m.CharsetsTab,
+  }))
+);
+const EnginesTab = lazy(() =>
+  import("@/components/workspace/tabs/engines-tab").then((m) => ({
+    default: m.EnginesTab,
+  }))
+);
+const ExportTab = lazy(() =>
+  import("@/components/workspace/tabs/export-tab").then((m) => ({
+    default: m.ExportTab,
+  }))
+);
+const ImportTab = lazy(() =>
+  import("@/components/workspace/tabs/import-tab").then((m) => ({
+    default: m.ImportTab,
+  }))
+);
+const OperationsTab = lazy(() =>
+  import("@/components/workspace/tabs/operations-tab").then((m) => ({
+    default: m.OperationsTab,
+  }))
+);
+const PluginsTab = lazy(() =>
+  import("@/components/workspace/tabs/plugins-tab").then((m) => ({
+    default: m.PluginsTab,
+  }))
+);
+const RoutinesTab = lazy(() =>
+  import("@/components/workspace/tabs/routines-tab").then((m) => ({
+    default: m.RoutinesTab,
+  }))
+);
+const SearchTab = lazy(() =>
+  import("@/components/workspace/tabs/search-tab").then((m) => ({
+    default: m.SearchTab,
+  }))
+);
+const StatusTab = lazy(() =>
+  import("@/components/workspace/tabs/status-tab").then((m) => ({
+    default: m.StatusTab,
+  }))
+);
+const UsersTab = lazy(() =>
+  import("@/components/workspace/tabs/users-tab").then((m) => ({
+    default: m.UsersTab,
+  }))
+);
+const VariablesTab = lazy(() =>
+  import("@/components/workspace/tabs/variables-tab").then((m) => ({
+    default: m.VariablesTab,
+  }))
+);
+const ChartModal = lazy(() =>
+  import("@/components/workspace/modals/chart-modal").then((m) => ({
+    default: m.ChartModal,
+  }))
+);
+const CreatePhpCodeModal = lazy(() =>
+  import("@/components/workspace/modals/create-php-code-modal").then((m) => ({
+    default: m.CreatePhpCodeModal,
+  }))
+);
+const CreateViewModal = lazy(() =>
+  import("@/components/workspace/modals/create-view-modal").then((m) => ({
+    default: m.CreateViewModal,
+  }))
+);
+const EditRowModal = lazy(() =>
+  import("@/components/workspace/modals/edit-row-modal").then((m) => ({
+    default: m.EditRowModal,
+  }))
+);
+const ExplainSqlModal = lazy(() =>
+  import("@/components/workspace/modals/explain-sql-modal").then((m) => ({
+    default: m.ExplainSqlModal,
+  }))
+);
 import type {
   DatabaseSearchResult,
   RoutineItem,
@@ -303,76 +396,66 @@ export function WorkspaceStudioPage() {
   const [newDbName, setNewDbName] = useState("");
   const [isCreatingDb, setIsCreatingDb] = useState(false);
 
-  // Helper koneksi aktif
-  const getConnParams = (targetDb?: string) => {
+  // Helper koneksi aktif (stabil terhadap perubahan referensi array profiles)
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  const savedPasswordsRef = useRef(savedPasswords);
+  savedPasswordsRef.current = savedPasswords;
+  const currentSelectedDbRef = useRef(currentSelectedDatabase);
+  currentSelectedDbRef.current = currentSelectedDatabase;
+  const lastLoadedDbKeyRef = useRef<string>("");
+
+  const profileConnKey = profile
+    ? `${profile.id}:${profile.host}:${profile.port}:${profile.username}:${profile.method}:${profile.database || ""}:${profile.ssh?.host || ""}:${profile.ssh?.port || ""}:${profile.ssh?.username || ""}`
+    : "";
+
+  const getConnParams = useCallback((targetDb?: string) => {
+    const activeProfile = profileRef.current;
+    const passwords = savedPasswordsRef.current;
     return {
-      database: targetDb || profile?.database || undefined,
-      host: profile?.host || "127.0.0.1",
-      method: profile?.method || "direct",
+      database: targetDb || activeProfile?.database || undefined,
+      host: activeProfile?.host || "127.0.0.1",
+      method: activeProfile?.method || "direct",
       password:
-        (profile?.id && savedPasswords[profile.id]) ||
-        (profile as any)?.password ||
+        (activeProfile?.id && passwords[activeProfile.id]) ||
+        (activeProfile as any)?.password ||
         "",
-      port: profile?.port || 3306,
-      ssh: profile?.ssh || null,
-      user: profile?.username || "root",
+      port: activeProfile?.port || 3306,
+      ssh: activeProfile?.ssh || null,
+      user: activeProfile?.username || "root",
     };
-  };
+  }, []);
 
-  // Muat basis data saat inisialisasi
-  useEffect(() => {
-    if (!profile) return;
-    const loadDbs = async () => {
-      try {
-        const connParams = getConnParams();
-        const res = await fetchDatabases(connParams);
-        if (res.ok && res.databases && res.databases.length > 0) {
-          setAvailableDatabases(res.databases);
-          if (!currentSelectedDatabase) {
-            setCurrentSelectedDatabase(res.databases[0]);
-          }
-        } else {
-          // Fallback demo databases (db_camp, db_hono_api) jika koneksi live belum terhubung atau perlu password
-          setAvailableDatabases(FALLBACK_DATABASES);
-          if (!currentSelectedDatabase) {
-            setCurrentSelectedDatabase(FALLBACK_DATABASES[0]);
-          }
-        }
-      } catch (err: any) {
-        console.warn("Gagal memuat basis data awal:", err);
-        setAvailableDatabases(FALLBACK_DATABASES);
-        if (!currentSelectedDatabase) {
-          setCurrentSelectedDatabase(FALLBACK_DATABASES[0]);
-        }
+  const loadDatabaseTables = useCallback(
+    async (dbName: string, force = false) => {
+      if (!profileConnKey || !dbName) return;
+      const loadKey = `${profileConnKey}::${dbName}`;
+      if (!force && lastLoadedDbKeyRef.current === loadKey) {
+        return;
       }
-    };
-    loadDbs();
-  }, [profile]);
+      lastLoadedDbKeyRef.current = loadKey;
 
-  // Muat tabel saat database berubah
-  useEffect(() => {
-    if (!profile || !currentSelectedDatabase) return;
-    const loadTables = async () => {
       try {
         setIsLoadingTables(true);
-        const connParams = getConnParams(currentSelectedDatabase);
-        const res = await fetchTables(connParams, currentSelectedDatabase);
+        const connParams = getConnParams(dbName);
+        const res = await fetchTables(connParams, dbName);
         setIsLoadingTables(false);
         if (res.ok && res.tables && res.tables.length > 0) {
           setDatabaseTables(res.tables);
           const firstTbl = res.tables[0].name;
           setSelectedTable(firstTbl);
-          setSqlQuery(`SELECT * FROM \`${firstTbl}\` LIMIT 25;`);
+          const initialSql = `SELECT * FROM \`${firstTbl}\` LIMIT 25;`;
+          setSqlQuery(initialSql);
           setSelectedTableCheckboxes([]);
           setExportSelectedTables(res.tables.map((t) => t.name));
-          const qRes = await executeSqlQuery(connParams, `SELECT * FROM \`${firstTbl}\` LIMIT 25;`, currentSelectedDatabase);
+          const qRes = await executeSqlQuery(connParams, initialSql, dbName);
           if (qRes.ok) {
             setQueryResults(qRes);
           } else {
             setQueryResults(getFallbackQueryResults(firstTbl));
           }
         } else {
-          const fallbackList = getFallbackTablesForDb(currentSelectedDatabase);
+          const fallbackList = getFallbackTablesForDb(dbName);
           setDatabaseTables(fallbackList);
           if (fallbackList.length > 0) {
             const firstTbl = fallbackList[0].name;
@@ -386,50 +469,58 @@ export function WorkspaceStudioPage() {
       } catch (err: any) {
         setIsLoadingTables(false);
         console.warn("Gagal memuat tabel:", err);
-        const fallbackList = getFallbackTablesForDb(currentSelectedDatabase);
-        setDatabaseTables(fallbackList);
-      }
-    };
-    loadTables();
-  }, [profile, currentSelectedDatabase]);
-
-  const handleSelectDatabase = async (dbName: string) => {
-    try {
-      setCurrentSelectedDatabase(dbName);
-      setIsLoadingTables(true);
-      const connParams = getConnParams(dbName);
-      const tablesRes = await fetchTables(connParams, dbName);
-      setIsLoadingTables(false);
-      if (tablesRes.ok && tablesRes.tables && tablesRes.tables.length > 0) {
-        setDatabaseTables(tablesRes.tables);
-        setSelectedTableCheckboxes([]);
-        setExportSelectedTables(tablesRes.tables.map((t) => t.name));
-        const firstTbl = tablesRes.tables[0].name;
-        setSelectedTable(firstTbl);
-        setSqlQuery(`SELECT * FROM \`${firstTbl}\` LIMIT 25;`);
-        const qRes = await executeSqlQuery(connParams, `SELECT * FROM \`${firstTbl}\` LIMIT 25;`, dbName);
-        if (qRes.ok) {
-          setQueryResults(qRes);
-        } else {
-          setQueryResults(getFallbackQueryResults(firstTbl));
-        }
-      } else {
         const fallbackList = getFallbackTablesForDb(dbName);
         setDatabaseTables(fallbackList);
-        if (fallbackList.length > 0) {
-          const firstTbl = fallbackList[0].name;
-          setSelectedTable(firstTbl);
-          setSqlQuery(`SELECT * FROM \`${firstTbl}\` LIMIT 25;`);
-          setSelectedTableCheckboxes([]);
-          setExportSelectedTables(fallbackList.map((t) => t.name));
-          setQueryResults(getFallbackQueryResults(firstTbl));
+      }
+    },
+    [getConnParams, profileConnKey]
+  );
+
+  // Muat basis data saat profil/koneksi berubah
+  useEffect(() => {
+    if (!profileConnKey) return;
+    let cancelled = false;
+    const loadDbs = async () => {
+      try {
+        const connParams = getConnParams();
+        const res = await fetchDatabases(connParams);
+        if (cancelled) return;
+        if (res.ok && res.databases && res.databases.length > 0) {
+          setAvailableDatabases(res.databases);
+          if (!currentSelectedDbRef.current) {
+            setCurrentSelectedDatabase(res.databases[0]);
+          }
+        } else {
+          // Fallback demo databases (db_camp, db_hono_api) jika koneksi live belum terhubung atau perlu password
+          setAvailableDatabases(FALLBACK_DATABASES);
+          if (!currentSelectedDbRef.current) {
+            setCurrentSelectedDatabase(FALLBACK_DATABASES[0]);
+          }
+        }
+      } catch (err: any) {
+        if (cancelled) return;
+        console.warn("Gagal memuat basis data awal:", err);
+        setAvailableDatabases(FALLBACK_DATABASES);
+        if (!currentSelectedDbRef.current) {
+          setCurrentSelectedDatabase(FALLBACK_DATABASES[0]);
         }
       }
-    } catch {
-      setIsLoadingTables(false);
-      const fallbackList = getFallbackTablesForDb(dbName);
-      setDatabaseTables(fallbackList);
-    }
+    };
+    void loadDbs();
+    return () => {
+      cancelled = true;
+    };
+  }, [getConnParams, profileConnKey]);
+
+  // Muat tabel otomatis saat database aktif berubah (dilewati jika sudah dimuat oleh handleSelectDatabase)
+  useEffect(() => {
+    if (!profileConnKey || !currentSelectedDatabase) return;
+    void loadDatabaseTables(currentSelectedDatabase, false);
+  }, [currentSelectedDatabase, loadDatabaseTables, profileConnKey]);
+
+  const handleSelectDatabase = async (dbName: string) => {
+    setCurrentSelectedDatabase(dbName);
+    await loadDatabaseTables(dbName, true);
   };
 
   const handleOpenDatabase = async (dbName: string) => {
@@ -1241,7 +1332,7 @@ export function WorkspaceStudioPage() {
     try {
       const connParams = getConnParams();
       const res = await fetchDatabases(connParams);
-      if (res.ok && res.databases) {
+      if (res.ok) {
         setAvailableDatabases(res.databases);
         toast.success("Daftar basis data berhasil diperbarui.");
       } else {
@@ -1273,7 +1364,7 @@ export function WorkspaceStudioPage() {
       recordQuery({
         database: currentSelectedDatabase,
         durationMs: res.executionTimeMs || duration,
-        errorMessage: res.error,
+        errorMessage: !res.ok ? res.error : undefined,
         profileId: profile?.id || "unknown",
         profileName: profile?.name,
         query: sqlQuery,
@@ -1742,7 +1833,7 @@ export function WorkspaceStudioPage() {
         toast.info(`Definisi ${type} dimuat ke tab SQL Runner.`);
       } else {
         toast.error(`Gagal mengambil definisi ${type}`, {
-          description: res.error,
+          description: !res.ok ? res.error : "Definisi tidak ditemukan.",
         });
       }
     } catch (err: any) {
@@ -2471,283 +2562,306 @@ export function WorkspaceStudioPage() {
             sqlQuery={sqlQuery}
           />
         )}
-        {currentWorkspaceTab === "insert" && (
-          <InsertTab
-            currentSelectedDatabase={currentSelectedDatabase}
-            initialValues={insertTabInitialValues}
-            isSaving={isSavingRow}
-            mode={insertTabMode}
-            onCancel={() => setCurrentWorkspaceTab("browse")}
-            onSave={handleSaveInsertTab}
-            originalRow={insertTabOriginalRow}
-            selectedTable={selectedTable}
-            tableStructureColumns={
-              tableStructureColumns.length > 0
-                ? tableStructureColumns
-                : getFallbackColumnsForTable(selectedTable)
-            }
-          />
-        )}
-        {currentWorkspaceTab === "structure" && (
-          <StructureTab
-            bulkAction={bulkAction}
-            currentSelectedDatabase={currentSelectedDatabase}
-            filteredDisplayTables={filteredDisplayTables}
-            isCreatingTable={isCreatingTable}
-            newTableColumnsInput={newTableColumnsInput}
-            newTableNameInput={newTableNameInput}
-            onBrowseTable={handleBrowseTable}
-            onCreateTable={handleCreateTable}
-            onDropTable={handleDropTable}
-            onEmptyTable={handleEmptyTable}
-            onExecuteBulkAction={handleExecuteBulkAction}
-            onOpenInsertModal={handleOpenInsertModal}
-            onRefreshTables={() =>
-              handleSelectDatabase(currentSelectedDatabase)
-            }
-            onSearchTable={(tblName) => {
-              setSelectedTable(tblName);
-              setCurrentWorkspaceTab("search");
-            }}
-            onSwitchTab={(tab) => setCurrentWorkspaceTab(tab)}
-            onViewTableStructure={handleViewTableStructure}
-            selectedTableCheckboxes={selectedTableCheckboxes}
-            setBulkAction={setBulkAction}
-            setNewTableColumnsInput={setNewTableColumnsInput}
-            setNewTableNameInput={setNewTableNameInput}
-            setSelectedTableCheckboxes={setSelectedTableCheckboxes}
-            setTableSearch={setTableSearch}
-            tableSearch={tableSearch}
-            totalDatabaseRows={totalDatabaseRows}
-          />
-        )}
-        {currentWorkspaceTab === "sql" && (
-          <SqlTab
-            currentSelectedDatabase={currentSelectedDatabase}
-            isExecutingQuery={isExecutingQuery}
-            isLoadingTables={isLoadingTables}
-            isSqlConsoleExpanded={isSqlConsoleExpanded}
-            onDeleteRow={handleDeleteRow}
-            onExecuteQuery={handleExecuteQuery}
-            queryResults={queryResults}
-            selectedTable={selectedTable}
-            setIsSqlConsoleExpanded={setIsSqlConsoleExpanded}
-            setSqlQuery={setSqlQuery}
-            sqlQuery={sqlQuery}
-          />
-        )}
-        {currentWorkspaceTab === "search" && (
-          <SearchTab
-            availableTables={databaseTables}
-            currentSelectedDatabase={currentSelectedDatabase}
-            isSearching={isSearching}
-            onBrowseTableMatches={handleBrowseTableMatches}
-            onExecuteSearch={handleExecuteSearch}
-            searchResults={searchResults}
-          />
-        )}
-        {currentWorkspaceTab === "operations" && (
-          <OperationsTab
-            availableTables={databaseTables}
-            currentSelectedDatabase={currentSelectedDatabase}
-            newDbCollation={newDbCollation}
-            onChangeCollation={handleChangeCollation}
-            onCopyDatabase={handleCopyDatabase}
-            onCopyTable={handleCopyTable}
-            onDropDatabase={handleDropDatabase}
-            onDropTable={handleDropTable}
-            onEmptyTable={handleEmptyTable}
-            onMaintainTable={handleMaintainTable}
-            onRenameDatabase={handleRenameDatabase}
-            onRenameTable={handleRenameTable}
-            onUpdateTableOptions={handleUpdateTableOptions}
-            selectedTable={selectedTable}
-            setNewDbCollation={setNewDbCollation}
-          />
-        )}
-        {currentWorkspaceTab === "export" && (
-          <ExportTab
-            availableTables={databaseTables}
+        <Suspense
+          fallback={
+            <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
+              Memuat tampilan...
+            </div>
+          }
+        >
+          {currentWorkspaceTab === "insert" && (
+            <InsertTab
+              currentSelectedDatabase={currentSelectedDatabase}
+              initialValues={insertTabInitialValues}
+              isSaving={isSavingRow}
+              mode={insertTabMode}
+              onCancel={() => setCurrentWorkspaceTab("browse")}
+              onSave={handleSaveInsertTab}
+              originalRow={insertTabOriginalRow}
+              selectedTable={selectedTable}
+              tableStructureColumns={
+                tableStructureColumns.length > 0
+                  ? tableStructureColumns
+                  : getFallbackColumnsForTable(selectedTable)
+              }
+            />
+          )}
+          {currentWorkspaceTab === "search" && (
+            <SearchTab
+              availableTables={databaseTables}
+              currentSelectedDatabase={currentSelectedDatabase}
+              isSearching={isSearching}
+              onBrowseTableMatches={handleBrowseTableMatches}
+              onExecuteSearch={handleExecuteSearch}
+              searchResults={searchResults}
+            />
+          )}
+          {currentWorkspaceTab === "operations" && (
+            <OperationsTab
+              availableTables={databaseTables}
+              currentSelectedDatabase={currentSelectedDatabase}
+              newDbCollation={newDbCollation}
+              onChangeCollation={handleChangeCollation}
+              onCopyDatabase={handleCopyDatabase}
+              onCopyTable={handleCopyTable}
+              onDropDatabase={handleDropDatabase}
+              onDropTable={handleDropTable}
+              onEmptyTable={handleEmptyTable}
+              onMaintainTable={handleMaintainTable}
+              onRenameDatabase={handleRenameDatabase}
+              onRenameTable={handleRenameTable}
+              onUpdateTableOptions={handleUpdateTableOptions}
+              selectedTable={selectedTable}
+              setNewDbCollation={setNewDbCollation}
+            />
+          )}
+          {currentWorkspaceTab === "export" && (
+            <ExportTab
+              availableTables={databaseTables}
+              currentSelectedDatabase={currentSelectedDatabase}
+              exportAddDropTable={exportAddDropTable}
+              exportDisableFk={exportDisableFk}
+              exportFormat={exportFormat}
+              exportMethod={exportMethod}
+              exportMode={exportMode}
+              exportPreviewSql={exportPreviewSql}
+              exportSelectedTables={exportSelectedTables}
+              isExporting={isExporting}
+              onExecuteExport={handleExecuteExport}
+              setExportAddDropTable={setExportAddDropTable}
+              setExportDisableFk={setExportDisableFk}
+              setExportFormat={setExportFormat}
+              setExportMethod={setExportMethod}
+              setExportMode={setExportMode}
+              setExportSelectedTables={setExportSelectedTables}
+            />
+          )}
+          {currentWorkspaceTab === "import" && (
+            <ImportTab
+              availableDatabases={availableDatabases}
+              availableTables={databaseTables}
+              currentSelectedDatabase={currentSelectedDatabase}
+              importSqlContent={importSqlContent}
+              importTab={importTab}
+              importTargetTable={importTargetTable}
+              isImporting={isImporting}
+              onExecuteImport={handleExecuteImport}
+              onPickImportFile={handlePickImportFile}
+              onProcessChosenFile={handleProcessChosenFile}
+              onSelectDatabase={handleSelectDatabase}
+              selectedImportFile={selectedImportFile}
+              setCurrentSelectedDatabase={setCurrentSelectedDatabase}
+              setImportSqlContent={setImportSqlContent}
+              setImportTab={setImportTab}
+              setImportTargetTable={setImportTargetTable}
+              setSelectedImportFile={setSelectedImportFile}
+            />
+          )}
+          {currentWorkspaceTab === "routines" && (
+            <RoutinesTab
+              currentSelectedDatabase={currentSelectedDatabase}
+              isLoadingRoutines={isLoadingRoutines}
+              onDropRoutine={handleDropRoutine}
+              onDropTrigger={handleDropTrigger}
+              onExecuteRoutine={handleExecuteRoutine}
+              onLoadRoutines={handleLoadRoutines}
+              onViewRoutineCode={handleViewRoutineCode}
+              routinesData={routinesData}
+              triggersData={triggersData}
+            />
+          )}
+          {currentWorkspaceTab === "status" && (
+            <StatusTab
+              activeConnectedProfile={profile}
+              isLoadingStatus={isLoadingStatus}
+              onLoadServerStatus={handleLoadServerStatus}
+              serverStatusData={serverStatusData}
+            />
+          )}
+          {currentWorkspaceTab === "users" && (
+            <UsersTab
+              isLoadingUsers={isLoadingUsers}
+              onLoadUserAccounts={handleLoadUserAccounts}
+              userAccountsData={userAccountsData}
+            />
+          )}
+          {currentWorkspaceTab === "variables" && (
+            <VariablesTab
+              filteredVariables={filteredVariables}
+              isLoadingVariables={isLoadingVariables}
+              onLoadVariables={handleLoadVariables}
+              serverVariablesData={serverVariablesData}
+              setVariablesSearch={setVariablesSearch}
+              variablesSearch={variablesSearch}
+            />
+          )}
+          {currentWorkspaceTab === "charsets" && (
+            <CharsetsTab
+              charsetsSearch={charsetsSearch}
+              filteredCharsets={filteredCharsets}
+              isLoadingCharsets={isLoadingCharsets}
+              onLoadCharsets={handleLoadCharsets}
+              serverCharsetsData={serverCharsetsData}
+              setCharsetsSearch={setCharsetsSearch}
+            />
+          )}
+          {currentWorkspaceTab === "engines" && (
+            <EnginesTab
+              isLoadingEngines={isLoadingEngines}
+              onLoadEngines={handleLoadEngines}
+              serverEnginesData={serverEnginesData}
+            />
+          )}
+          {currentWorkspaceTab === "plugins" && (
+            <PluginsTab
+              filteredPlugins={filteredPlugins}
+              isLoadingPlugins={isLoadingPlugins}
+              onLoadPlugins={handleLoadPlugins}
+              pluginsSearch={pluginsSearch}
+              serverPluginsData={serverPluginsData}
+              setPluginsSearch={setPluginsSearch}
+            />
+          )}
+          {currentWorkspaceTab === "settings" && <SettingsView />}
+        </Suspense>
+      </section>
+
+      {/* Workspace Modals (lazy-mounted on demand) */}
+      <Suspense fallback={null}>
+        {isExportModalOpen && (
+          <ExportModal
             currentSelectedDatabase={currentSelectedDatabase}
             exportAddDropTable={exportAddDropTable}
             exportDisableFk={exportDisableFk}
             exportFormat={exportFormat}
-            exportMethod={exportMethod}
             exportMode={exportMode}
             exportPreviewSql={exportPreviewSql}
-            exportSelectedTables={exportSelectedTables}
             isExporting={isExporting}
+            isOpen={isExportModalOpen}
+            onClose={() => setIsExportModalOpen(false)}
             onExecuteExport={handleExecuteExport}
             setExportAddDropTable={setExportAddDropTable}
             setExportDisableFk={setExportDisableFk}
             setExportFormat={setExportFormat}
-            setExportMethod={setExportMethod}
             setExportMode={setExportMode}
-            setExportSelectedTables={setExportSelectedTables}
           />
         )}
-        {currentWorkspaceTab === "import" && (
-          <ImportTab
-            availableDatabases={availableDatabases}
+
+        {isImportModalOpen && (
+          <ImportModal
             availableTables={databaseTables}
             currentSelectedDatabase={currentSelectedDatabase}
             importSqlContent={importSqlContent}
             importTab={importTab}
             importTargetTable={importTargetTable}
             isImporting={isImporting}
+            isOpen={isImportModalOpen}
+            onClose={() => setIsImportModalOpen(false)}
             onExecuteImport={handleExecuteImport}
             onPickImportFile={handlePickImportFile}
             onProcessChosenFile={handleProcessChosenFile}
-            onSelectDatabase={handleSelectDatabase}
             selectedImportFile={selectedImportFile}
-            setCurrentSelectedDatabase={setCurrentSelectedDatabase}
             setImportSqlContent={setImportSqlContent}
             setImportTab={setImportTab}
             setImportTargetTable={setImportTargetTable}
             setSelectedImportFile={setSelectedImportFile}
           />
         )}
-        {currentWorkspaceTab === "routines" && (
-          <RoutinesTab
+
+        {isCreateDbModalOpen && (
+          <CreateDatabaseModal
+            isCreatingDb={isCreatingDb}
+            isOpen={isCreateDbModalOpen}
+            newDbCollation={newDbCollation}
+            newDbName={newDbName}
+            onClose={() => setIsCreateDbModalOpen(false)}
+            onCreateDatabase={handleCreateDatabase}
+            serverHost={profile.host}
+            serverPort={profile.port}
+            setNewDbCollation={setNewDbCollation}
+            setNewDbName={setNewDbName}
+          />
+        )}
+
+        {isTableStructureModalOpen && (
+          <TableStructureModal
             currentSelectedDatabase={currentSelectedDatabase}
-            isLoadingRoutines={isLoadingRoutines}
-            onDropRoutine={handleDropRoutine}
-            onDropTrigger={handleDropTrigger}
-            onExecuteRoutine={handleExecuteRoutine}
-            onLoadRoutines={handleLoadRoutines}
-            onViewRoutineCode={handleViewRoutineCode}
-            routinesData={routinesData}
-            triggersData={triggersData}
+            isLoadingTableStructure={isLoadingTableStructure}
+            isOpen={isTableStructureModalOpen}
+            onClose={() => setIsTableStructureModalOpen(false)}
+            selectedTableForStructure={selectedTableForStructure}
+            tableStructureColumns={tableStructureColumns}
+            tableStructureIndexes={tableStructureIndexes}
           />
         )}
-        {currentWorkspaceTab === "status" && (
-          <StatusTab
-            activeConnectedProfile={profile}
-            isLoadingStatus={isLoadingStatus}
-            onLoadServerStatus={handleLoadServerStatus}
-            serverStatusData={serverStatusData}
-          />
-        )}
-        {currentWorkspaceTab === "users" && (
-          <UsersTab
-            isLoadingUsers={isLoadingUsers}
-            onLoadUserAccounts={handleLoadUserAccounts}
-            userAccountsData={userAccountsData}
-          />
-        )}
-        {currentWorkspaceTab === "variables" && (
-          <VariablesTab
-            filteredVariables={filteredVariables}
-            isLoadingVariables={isLoadingVariables}
-            onLoadVariables={handleLoadVariables}
-            serverVariablesData={serverVariablesData}
-            setVariablesSearch={setVariablesSearch}
-            variablesSearch={variablesSearch}
-          />
-        )}
-        {currentWorkspaceTab === "charsets" && (
-          <CharsetsTab
-            charsetsSearch={charsetsSearch}
-            filteredCharsets={filteredCharsets}
-            isLoadingCharsets={isLoadingCharsets}
-            onLoadCharsets={handleLoadCharsets}
-            serverCharsetsData={serverCharsetsData}
-            setCharsetsSearch={setCharsetsSearch}
-          />
-        )}
-        {currentWorkspaceTab === "engines" && (
-          <EnginesTab
-            isLoadingEngines={isLoadingEngines}
-            onLoadEngines={handleLoadEngines}
-            serverEnginesData={serverEnginesData}
-          />
-        )}
-        {currentWorkspaceTab === "plugins" && (
-          <PluginsTab
-            filteredPlugins={filteredPlugins}
-            isLoadingPlugins={isLoadingPlugins}
-            onLoadPlugins={handleLoadPlugins}
-            pluginsSearch={pluginsSearch}
-            serverPluginsData={serverPluginsData}
-            setPluginsSearch={setPluginsSearch}
-          />
-        )}
-        {currentWorkspaceTab === "settings" && (
-          <SettingsView />
-        )}
-      </section>
 
-      {/* Workspace Modals */}
-      <ExportModal
-        currentSelectedDatabase={currentSelectedDatabase}
-        exportAddDropTable={exportAddDropTable}
-        exportDisableFk={exportDisableFk}
-        exportFormat={exportFormat}
-        exportMode={exportMode}
-        exportPreviewSql={exportPreviewSql}
-        isExporting={isExporting}
-        isOpen={isExportModalOpen}
-        onClose={() => setIsExportModalOpen(false)}
-        onExecuteExport={handleExecuteExport}
-        setExportAddDropTable={setExportAddDropTable}
-        setExportDisableFk={setExportDisableFk}
-        setExportFormat={setExportFormat}
-        setExportMode={setExportMode}
-      />
+        {isInsertModalOpen && (
+          <InsertRowModal
+            currentSelectedDatabase={currentSelectedDatabase}
+            insertColumnValues={insertColumnValues}
+            isInsertingRow={isInsertingRow}
+            isOpen={isInsertModalOpen}
+            onClose={() => setIsInsertModalOpen(false)}
+            onExecuteInsertRow={handleExecuteInsertRow}
+            selectedTableForInsert={selectedTableForInsert}
+            setInsertColumnValues={setInsertColumnValues}
+            tableStructureColumns={tableStructureColumns}
+          />
+        )}
 
-      <ImportModal
-        availableTables={databaseTables}
-        currentSelectedDatabase={currentSelectedDatabase}
-        importSqlContent={importSqlContent}
-        importTab={importTab}
-        importTargetTable={importTargetTable}
-        isImporting={isImporting}
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        onExecuteImport={handleExecuteImport}
-        onPickImportFile={handlePickImportFile}
-        onProcessChosenFile={handleProcessChosenFile}
-        selectedImportFile={selectedImportFile}
-        setImportSqlContent={setImportSqlContent}
-        setImportTab={setImportTab}
-        setImportTargetTable={setImportTargetTable}
-        setSelectedImportFile={setSelectedImportFile}
-      />
+        {isEditRowModalOpen && (
+          <EditRowModal
+            currentSelectedDatabase={currentSelectedDatabase}
+            isOpen={isEditRowModalOpen}
+            isSaving={isSavingRow}
+            onClose={() => setIsEditRowModalOpen(false)}
+            onSaveRow={handleSaveEditedRow}
+            rowToEdit={rowToEdit}
+            selectedTable={selectedTable}
+            tableStructureColumns={tableStructureColumns}
+          />
+        )}
 
-      <CreateDatabaseModal
-        isCreatingDb={isCreatingDb}
-        isOpen={isCreateDbModalOpen}
-        newDbCollation={newDbCollation}
-        newDbName={newDbName}
-        onClose={() => setIsCreateDbModalOpen(false)}
-        onCreateDatabase={handleCreateDatabase}
-        serverHost={profile.host}
-        serverPort={profile.port}
-        setNewDbCollation={setNewDbCollation}
-        setNewDbName={setNewDbName}
-      />
+        {isExplainModalOpen && (
+          <ExplainSqlModal
+            explainData={explainData}
+            isLoading={isLoadingExplain}
+            isOpen={isExplainModalOpen}
+            onClose={() => setIsExplainModalOpen(false)}
+            query={sqlQuery}
+          />
+        )}
 
-      <TableStructureModal
-        currentSelectedDatabase={currentSelectedDatabase}
-        isLoadingTableStructure={isLoadingTableStructure}
-        isOpen={isTableStructureModalOpen}
-        onClose={() => setIsTableStructureModalOpen(false)}
-        selectedTableForStructure={selectedTableForStructure}
-        tableStructureColumns={tableStructureColumns}
-        tableStructureIndexes={tableStructureIndexes}
-      />
+        {isCreatePhpCodeModalOpen && (
+          <CreatePhpCodeModal
+            currentSelectedDatabase={currentSelectedDatabase}
+            isOpen={isCreatePhpCodeModalOpen}
+            onClose={() => setIsCreatePhpCodeModalOpen(false)}
+            query={sqlQuery}
+          />
+        )}
 
-      <InsertRowModal
-        currentSelectedDatabase={currentSelectedDatabase}
-        insertColumnValues={insertColumnValues}
-        isInsertingRow={isInsertingRow}
-        isOpen={isInsertModalOpen}
-        onClose={() => setIsInsertModalOpen(false)}
-        onExecuteInsertRow={handleExecuteInsertRow}
-        selectedTableForInsert={selectedTableForInsert}
-        setInsertColumnValues={setInsertColumnValues}
-        tableStructureColumns={tableStructureColumns}
-      />
+        {isChartModalOpen && (
+          <ChartModal
+            columns={queryResults?.columns || []}
+            isOpen={isChartModalOpen}
+            onClose={() => setIsChartModalOpen(false)}
+            rows={queryResults?.rows || []}
+            tableName={selectedTable || currentSelectedDatabase}
+          />
+        )}
+
+        {isCreateViewModalOpen && (
+          <CreateViewModal
+            currentSelectedDatabase={currentSelectedDatabase}
+            isCreating={isCreatingView}
+            isOpen={isCreateViewModalOpen}
+            onClose={() => setIsCreateViewModalOpen(false)}
+            onCreateView={handleCreateView}
+            sqlQuery={sqlQuery}
+          />
+        )}
+      </Suspense>
 
       <ConfirmDialog
         cancelText={confirmDialog.cancelText}

@@ -1,5 +1,13 @@
 import type React from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   clearJournal as clearStoredJournal,
   deleteSnippet as deleteStoredSnippet,
@@ -120,20 +128,22 @@ export function CloudSyncProvider({
   const [config, setConfig] = useState<CloudSyncConfig>(getCloudSyncConfig());
   const [isSyncing, setIsSyncing] = useState(false);
   const [cachedProfiles, setCachedProfilesState] = useState<Profile[]>([]);
+  const cachedProfilesRef = useRef(cachedProfiles);
+  cachedProfilesRef.current = cachedProfiles;
 
-  const handleSetCachedProfiles = (profs: Profile[]) => {
+  const handleSetCachedProfiles = useCallback((profs: Profile[]) => {
     setCachedProfilesState(profs);
     setGlobalCachedProfiles(profs);
-  };
+  }, []);
 
-  const refreshState = () => {
+  const refreshState = useCallback(() => {
     setJournal(getStoredJournal());
     setQueryHistory(getStoredQueryHistory());
     setSnippets(getStoredSnippets());
     setConfig(getCloudSyncConfig());
-  };
+  }, []);
 
-  const notifyAccountSwitch = () => {
+  const notifyAccountSwitch = useCallback(() => {
     refreshState();
     if (typeof window !== "undefined") {
       window.dispatchEvent(
@@ -145,73 +155,76 @@ export function CloudSyncProvider({
         })
       );
     }
-  };
+  }, [refreshState]);
 
   useEffect(() => {
     refreshState();
-  }, []);
+  }, [refreshState]);
 
-  const handleRecordAction = (
-    action: Omit<UserActionEntry, "id" | "timestamp" | "syncStatus">
-  ) => {
-    const newEntry = storeUserAction(action);
-    setJournal((prev) => [newEntry, ...prev]);
+  const handleRecordAction = useCallback(
+    (action: Omit<UserActionEntry, "id" | "timestamp" | "syncStatus">) => {
+      const newEntry = storeUserAction(action);
+      setJournal((prev) => [newEntry, ...prev]);
 
-    // Status selain free disinkronkan ke backend secara default saat pengguna melakukan tindakan
-    const currentConfig = getCloudSyncConfig();
-    const isNonFree = currentConfig.subscriptionTier !== "free";
-    const autoSyncEnabled = currentConfig.autoSync ?? isNonFree;
+      // Status selain free disinkronkan ke backend secara default saat pengguna melakukan tindakan
+      const currentConfig = getCloudSyncConfig();
+      const isNonFree = currentConfig.subscriptionTier !== "free";
+      const autoSyncEnabled = currentConfig.autoSync ?? isNonFree;
 
-    if (isNonFree && autoSyncEnabled) {
-      setIsSyncing(true);
-      triggerAutoSyncToCloud(cachedProfiles, 600)
-        .then(() => {
-          refreshState();
-        })
-        .finally(() => {
-          setIsSyncing(false);
-        });
-    }
+      if (isNonFree && autoSyncEnabled) {
+        setIsSyncing(true);
+        triggerAutoSyncToCloud(cachedProfilesRef.current, 600)
+          .then(() => {
+            refreshState();
+          })
+          .finally(() => {
+            setIsSyncing(false);
+          });
+      }
 
-    return newEntry;
-  };
+      return newEntry;
+    },
+    [refreshState]
+  );
 
-  const handleRecordQuery = (
-    query: Omit<QueryHistoryEntry, "id" | "timestamp">
-  ) => {
-    const newEntry = storeQueryHistory(query);
-    setQueryHistory((prev) => [newEntry, ...prev]);
+  const handleRecordQuery = useCallback(
+    (query: Omit<QueryHistoryEntry, "id" | "timestamp">) => {
+      const newEntry = storeQueryHistory(query);
+      setQueryHistory((prev) => [newEntry, ...prev]);
 
-    // Auto record ke cloud untuk pengguna berbayar
-    const currentConfig = getCloudSyncConfig();
-    const isNonFree = currentConfig.subscriptionTier !== "free";
-    const autoSyncEnabled = currentConfig.autoSync ?? isNonFree;
+      // Auto record ke cloud untuk pengguna berbayar
+      const currentConfig = getCloudSyncConfig();
+      const isNonFree = currentConfig.subscriptionTier !== "free";
+      const autoSyncEnabled = currentConfig.autoSync ?? isNonFree;
 
-    if (isNonFree && autoSyncEnabled) {
-      triggerAutoSyncToCloud(cachedProfiles, 1000);
-    }
+      if (isNonFree && autoSyncEnabled) {
+        triggerAutoSyncToCloud(cachedProfilesRef.current, 1000);
+      }
 
-    return newEntry;
-  };
+      return newEntry;
+    },
+    []
+  );
 
-  const handleSaveSnippet = (
-    snippet: Omit<SavedSnippet, "id" | "createdAt" | "updatedAt">
-  ) => {
-    const newEntry = storeSnippet(snippet);
-    setSnippets((prev) => [newEntry, ...prev]);
+  const handleSaveSnippet = useCallback(
+    (snippet: Omit<SavedSnippet, "id" | "createdAt" | "updatedAt">) => {
+      const newEntry = storeSnippet(snippet);
+      setSnippets((prev) => [newEntry, ...prev]);
 
-    const currentConfig = getCloudSyncConfig();
-    const isNonFree = currentConfig.subscriptionTier !== "free";
-    const autoSyncEnabled = currentConfig.autoSync ?? isNonFree;
+      const currentConfig = getCloudSyncConfig();
+      const isNonFree = currentConfig.subscriptionTier !== "free";
+      const autoSyncEnabled = currentConfig.autoSync ?? isNonFree;
 
-    if (isNonFree && autoSyncEnabled) {
-      triggerAutoSyncToCloud(cachedProfiles, 500);
-    }
+      if (isNonFree && autoSyncEnabled) {
+        triggerAutoSyncToCloud(cachedProfilesRef.current, 500);
+      }
 
-    return newEntry;
-  };
+      return newEntry;
+    },
+    []
+  );
 
-  const handleDeleteSnippet = (id: string) => {
+  const handleDeleteSnippet = useCallback((id: string) => {
     deleteStoredSnippet(id);
     setSnippets((prev) => prev.filter((s) => s.id !== id));
 
@@ -220,51 +233,60 @@ export function CloudSyncProvider({
     const autoSyncEnabled = currentConfig.autoSync ?? isNonFree;
 
     if (isNonFree && autoSyncEnabled) {
-      triggerAutoSyncToCloud(cachedProfiles, 500);
+      triggerAutoSyncToCloud(cachedProfilesRef.current, 500);
     }
-  };
+  }, []);
 
-  const handleUpdateConfig = (updates: Partial<CloudSyncConfig>) => {
+  const handleUpdateConfig = useCallback((updates: Partial<CloudSyncConfig>) => {
     const updated = updateCloudSyncConfig(updates);
     setConfig(updated);
-  };
+  }, []);
 
-  const handleSyncNow = async (profiles?: Profile[], tokenOverride?: string) => {
-    setIsSyncing(true);
-    try {
-      const activeProfiles =
-        profiles && profiles.length > 0 ? profiles : getStoredProfiles();
-      const result = await syncWithCloudBackend(activeProfiles, tokenOverride);
-      refreshState();
-      return result;
-    } finally {
-      setIsSyncing(false);
-    }
-  };
+  const handleSyncNow = useCallback(
+    async (profiles?: Profile[], tokenOverride?: string) => {
+      setIsSyncing(true);
+      try {
+        const activeProfiles =
+          profiles && profiles.length > 0 ? profiles : getStoredProfiles();
+        const result = await syncWithCloudBackend(activeProfiles, tokenOverride);
+        refreshState();
+        return result;
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [refreshState]
+  );
 
-  const handlePullFromCloud = async (tokenOverride?: string) => {
-    setIsSyncing(true);
-    try {
-      const result = await pullFromCloudBackend(tokenOverride);
-      notifyAccountSwitch();
-      return result;
-    } finally {
-      setIsSyncing(false);
-    }
-  };
+  const handlePullFromCloud = useCallback(
+    async (tokenOverride?: string) => {
+      setIsSyncing(true);
+      try {
+        const result = await pullFromCloudBackend(tokenOverride);
+        notifyAccountSwitch();
+        return result;
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [notifyAccountSwitch]
+  );
 
-  const handleMergeWithCloud = async (profiles: Profile[], tokenOverride?: string) => {
-    setIsSyncing(true);
-    try {
-      const result = await mergeWithCloudBackend(profiles, tokenOverride);
-      notifyAccountSwitch();
-      return result;
-    } finally {
-      setIsSyncing(false);
-    }
-  };
+  const handleMergeWithCloud = useCallback(
+    async (profiles: Profile[], tokenOverride?: string) => {
+      setIsSyncing(true);
+      try {
+        const result = await mergeWithCloudBackend(profiles, tokenOverride);
+        notifyAccountSwitch();
+        return result;
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [notifyAccountSwitch]
+  );
 
-  const syncAfterAuth = async () => {
+  const syncAfterAuth = useCallback(async () => {
     const currentConfig = getCloudSyncConfig();
     if (currentConfig.subscriptionTier !== "free") {
       setIsSyncing(true);
@@ -283,115 +305,158 @@ export function CloudSyncProvider({
         setIsSyncing(false);
       }
     }
-  };
+  }, [notifyAccountSwitch, refreshState]);
 
-  const handleLogin = async (email: string, pass: string) => {
-    const res = await loginToCloudBackend(email, pass);
-    notifyAccountSwitch();
-    if (res.success) {
-      await syncAfterAuth();
-    }
-    return res;
-  };
+  const handleLogin = useCallback(
+    async (email: string, pass: string) => {
+      const res = await loginToCloudBackend(email, pass);
+      notifyAccountSwitch();
+      if (res.success) {
+        await syncAfterAuth();
+      }
+      return res;
+    },
+    [notifyAccountSwitch, syncAfterAuth]
+  );
 
-  const handleRegister = async (
-    name: string,
-    email: string,
-    pass: string,
-    plan?: SubscriptionTier,
-    billingCycle?: BillingCycle
-  ) => {
-    const res = await registerToCloudBackend(name, email, pass, plan, billingCycle);
-    notifyAccountSwitch();
-    if (res.success) {
-      await syncAfterAuth();
-    }
-    return res;
-  };
+  const handleRegister = useCallback(
+    async (
+      name: string,
+      email: string,
+      pass: string,
+      plan?: SubscriptionTier,
+      billingCycle?: BillingCycle
+    ) => {
+      const res = await registerToCloudBackend(
+        name,
+        email,
+        pass,
+        plan,
+        billingCycle
+      );
+      notifyAccountSwitch();
+      if (res.success) {
+        await syncAfterAuth();
+      }
+      return res;
+    },
+    [notifyAccountSwitch, syncAfterAuth]
+  );
 
-  const handleSetSessionFromOAuth = (
-    token: string,
-    user: any,
-    provider?: string
-  ) => {
-    saveAuthSession(token, user, provider);
-    notifyAccountSwitch();
-    syncAfterAuth();
-  };
+  const handleSetSessionFromOAuth = useCallback(
+    (token: string, user: any, provider?: string) => {
+      saveAuthSession(token, user, provider);
+      notifyAccountSwitch();
+      syncAfterAuth();
+    },
+    [notifyAccountSwitch, syncAfterAuth]
+  );
 
-  const handleOAuthLogin = async (
-    provider: "google" | "github",
-    email: string,
-    name?: string,
-    image?: string
-  ) => {
-    const res = await oauthLoginCloudBackend(provider, email, name, image);
-    notifyAccountSwitch();
-    if (res.success) {
-      await syncAfterAuth();
-    }
-    return res;
-  };
+  const handleOAuthLogin = useCallback(
+    async (
+      provider: "google" | "github",
+      email: string,
+      name?: string,
+      image?: string
+    ) => {
+      const res = await oauthLoginCloudBackend(provider, email, name, image);
+      notifyAccountSwitch();
+      if (res.success) {
+        await syncAfterAuth();
+      }
+      return res;
+    },
+    [notifyAccountSwitch, syncAfterAuth]
+  );
 
-  const handleUpgradePlan = async (
-    plan: SubscriptionTier,
-    billingCycle: BillingCycle
-  ) => {
-    const res = await upgradeSubscriptionPlan(plan, billingCycle);
-    refreshState();
-    if (res.success && plan !== "free") {
-      setIsSyncing(true);
-      triggerAutoSyncToCloud(getStoredProfiles(), 0)
-        .then(() => {
-          refreshState();
-        })
-        .finally(() => {
-          setIsSyncing(false);
-        });
-    }
-    return res;
-  };
+  const handleUpgradePlan = useCallback(
+    async (plan: SubscriptionTier, billingCycle: BillingCycle) => {
+      const res = await upgradeSubscriptionPlan(plan, billingCycle);
+      refreshState();
+      if (res.success && plan !== "free") {
+        setIsSyncing(true);
+        triggerAutoSyncToCloud(getStoredProfiles(), 0)
+          .then(() => {
+            refreshState();
+          })
+          .finally(() => {
+            setIsSyncing(false);
+          });
+      }
+      return res;
+    },
+    [refreshState]
+  );
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     logoutCloudBackend();
     notifyAccountSwitch();
-  };
+  }, [notifyAccountSwitch]);
 
-  const handleClearJournal = () => {
+  const handleClearJournal = useCallback(() => {
     clearStoredJournal();
     setJournal([]);
-  };
+  }, []);
+
+  const isAuthenticated = Boolean(config.apiToken && config.userEmail);
+
+  const contextValue = useMemo(
+    () => ({
+      clearJournal: handleClearJournal,
+      config,
+      deleteSnippet: handleDeleteSnippet,
+      exportJson: exportCloudBackupJson,
+      importJson: importCloudBackupJson,
+      isAuthenticated,
+      isSyncing,
+      journal,
+      login: handleLogin,
+      logout: handleLogout,
+      mergeWithCloud: handleMergeWithCloud,
+      oauthLogin: handleOAuthLogin,
+      pullFromCloud: handlePullFromCloud,
+      queryHistory,
+      recordAction: handleRecordAction,
+      recordQuery: handleRecordQuery,
+      refreshState,
+      register: handleRegister,
+      saveSnippet: handleSaveSnippet,
+      setCachedProfiles: handleSetCachedProfiles,
+      setSessionFromOAuth: handleSetSessionFromOAuth,
+      snippets,
+      syncNow: handleSyncNow,
+      updateConfig: handleUpdateConfig,
+      upgradePlan: handleUpgradePlan,
+    }),
+    [
+      config,
+      handleClearJournal,
+      handleDeleteSnippet,
+      handleLogin,
+      handleLogout,
+      handleMergeWithCloud,
+      handleOAuthLogin,
+      handlePullFromCloud,
+      handleRecordAction,
+      handleRecordQuery,
+      handleRegister,
+      handleSaveSnippet,
+      handleSetCachedProfiles,
+      handleSetSessionFromOAuth,
+      handleSyncNow,
+      handleUpdateConfig,
+      handleUpgradePlan,
+      isAuthenticated,
+      isSyncing,
+      journal,
+      queryHistory,
+      refreshState,
+      snippets,
+    ]
+  );
 
   return (
-    <CloudSyncContext.Provider
-      value={{
-        clearJournal: handleClearJournal,
-        config,
-        deleteSnippet: handleDeleteSnippet,
-        exportJson: exportCloudBackupJson,
-        importJson: importCloudBackupJson,
-        isAuthenticated: Boolean(config.apiToken && config.userEmail),
-        isSyncing,
-        journal,
-        login: handleLogin,
-        logout: handleLogout,
-        oauthLogin: handleOAuthLogin,
-        setSessionFromOAuth: handleSetSessionFromOAuth,
-        mergeWithCloud: handleMergeWithCloud,
-        pullFromCloud: handlePullFromCloud,
-        queryHistory,
-        recordAction: handleRecordAction,
-        recordQuery: handleRecordQuery,
-        refreshState,
-        register: handleRegister,
-        saveSnippet: handleSaveSnippet,
-        setCachedProfiles: handleSetCachedProfiles,
-        snippets,
-        syncNow: handleSyncNow,
-        updateConfig: handleUpdateConfig,
-        upgradePlan: handleUpgradePlan,
-      }}
-    >
+    <CloudSyncContext.Provider value={contextValue}>
       {children}
     </CloudSyncContext.Provider>
   );

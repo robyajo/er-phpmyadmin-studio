@@ -15,7 +15,7 @@ export async function testDatabaseConnection(params: DatabaseConnectionInput) {
   } catch (error: any) {
     return {
       latencyMs: 0,
-      ok: false,
+      ok: false as const,
       error: error?.message || "Gagal memanggil IPC database.testConnection",
     };
   }
@@ -30,7 +30,7 @@ export async function testSshTunnelAction(params: SshConnectionInput) {
       fingerprint: "",
       keyAlgorithm: "",
       latencyMs: 0,
-      ok: false,
+      ok: false as const,
     };
   }
 }
@@ -41,7 +41,7 @@ export async function fetchDatabases(params: DatabaseConnectionInput) {
   } catch (error: any) {
     return {
       databases: [],
-      ok: false,
+      ok: false as const,
       error: error?.message || "Gagal memanggil IPC database.getDatabases",
     };
   }
@@ -55,7 +55,7 @@ export async function fetchTables(
     return await ipc.client.database.getTables({ connection, database });
   } catch (error: any) {
     return {
-      ok: false,
+      ok: false as const,
       tables: [],
       error: error?.message || "Gagal memanggil IPC database.getTables",
     };
@@ -77,7 +77,7 @@ export async function executeSqlQuery(
     return {
       columns: [],
       executionTimeMs: 0,
-      ok: false,
+      ok: false as const,
       rowCount: 0,
       rows: [],
       error: error?.message || "Gagal mengeksekusi query via IPC",
@@ -113,7 +113,7 @@ export async function exportDatabase(params: ExportDatabaseInput) {
     return {
       durationMs: 0,
       error: error?.message || "Gagal mengekspor database via IPC",
-      ok: false,
+      ok: false as const,
       rowCount: 0,
       sizeBytes: 0,
       tableCount: 0,
@@ -128,7 +128,7 @@ export async function importDatabase(params: ImportDatabaseInput) {
     return {
       durationMs: 0,
       error: error?.message || "Gagal mengimpor database via IPC",
-      ok: false,
+      ok: false as const,
       statementsExecuted: 0,
     };
   }
@@ -143,7 +143,7 @@ export async function fetchServerStatus(connection: DatabaseConnectionInput) {
       bytesSent: 0,
       connections: 0,
       error: error?.message || "Gagal mengambil status server",
-      ok: false,
+      ok: false as const,
       processes: [],
       questions: 0,
       threadsConnected: 0,
@@ -159,7 +159,7 @@ export async function fetchUserAccounts(connection: DatabaseConnectionInput) {
   } catch (error: any) {
     return {
       error: error?.message || "Gagal mengambil daftar pengguna database",
-      ok: false,
+      ok: false as const,
       users: [],
     };
   }
@@ -171,7 +171,7 @@ export async function fetchServerVariables(connection: DatabaseConnectionInput) 
   } catch (error: any) {
     return {
       error: error?.message || "Gagal mengambil variabel server",
-      ok: false,
+      ok: false as const,
       variables: [],
     };
   }
@@ -184,7 +184,7 @@ export async function fetchServerEngines(connection: DatabaseConnectionInput) {
     return {
       engines: [],
       error: error?.message || "Gagal mengambil daftar mesin penyimpanan",
-      ok: false,
+      ok: false as const,
     };
   }
 }
@@ -196,7 +196,7 @@ export async function fetchServerCharsets(connection: DatabaseConnectionInput) {
     return {
       charsets: [],
       error: error?.message || "Gagal mengambil daftar set karakter",
-      ok: false,
+      ok: false as const,
     };
   }
 }
@@ -207,7 +207,7 @@ export async function fetchServerPlugins(connection: DatabaseConnectionInput) {
   } catch (error: any) {
     return {
       error: error?.message || "Gagal mengambil daftar plugin server",
-      ok: false,
+      ok: false as const,
       plugins: [],
     };
   }
@@ -220,7 +220,7 @@ export async function createDatabaseAction(params: CreateDatabaseInput) {
     return {
       error: error?.message || "Gagal membuat database baru",
       name: params.name,
-      ok: false,
+      ok: false as const,
     };
   }
 }
@@ -232,7 +232,7 @@ export async function dropDatabaseAction(params: DropDatabaseInput) {
     return {
       error: error?.message || "Gagal menghapus database",
       name: params.name,
-      ok: false,
+      ok: false as const,
     };
   }
 }

@@ -14,7 +14,7 @@ import {
   Table as TableIcon,
   Trash2,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,6 +56,13 @@ export function SqlTab({
   const [filterText, setFilterText] = useState("");
   const [sortCol, setSortCol] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [pageSize, setPageSize] = useState<number>(50);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [showAllRows, setShowAllRows] = useState(false);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [queryResults, filterText]);
 
   const handleSort = (col: string) => {
     if (sortCol === col) {
@@ -95,6 +102,14 @@ export function SqlTab({
 
     return list;
   }, [queryResults?.rows, filterText, sortCol, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(processedRows.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRows = useMemo(() => {
+    if (showAllRows) return processedRows;
+    const start = (safePage - 1) * pageSize;
+    return processedRows.slice(start, start + pageSize);
+  }, [processedRows, showAllRows, safePage, pageSize]);
 
   const handleExportCurrentView = (format: "csv" | "json") => {
     if (!queryResults || processedRows.length === 0) return;
@@ -290,10 +305,14 @@ export function SqlTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50 text-foreground">
-              {processedRows.map((row, rIdx) => (
-                <tr className="transition-colors hover:bg-muted" key={rIdx}>
+              {paginatedRows.map((row, rIdx) => {
+                const rowNumber = showAllRows
+                  ? rIdx + 1
+                  : (safePage - 1) * pageSize + rIdx + 1;
+                return (
+                <tr className="transition-colors hover:bg-muted" key={rowNumber}>
                   <td className="px-2 py-2 text-center text-[10px] text-muted-foreground/60">
-                    {rIdx + 1}
+                    {rowNumber}
                   </td>
                   {queryResults.columns.map((col) => {
                     const val = row[col];
@@ -327,7 +346,8 @@ export function SqlTab({
                     </td>
                   )}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         ) : (
@@ -369,7 +389,59 @@ export function SqlTab({
           )}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
+          {processedRows.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <select
+                aria-label="Rows per page"
+                className="h-6 rounded border border-border bg-background px-1.5 font-mono text-[10px] text-foreground focus:outline-none"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "all") {
+                    setShowAllRows(true);
+                  } else {
+                    setShowAllRows(false);
+                    setPageSize(Number(val));
+                    setCurrentPage(1);
+                  }
+                }}
+                value={showAllRows ? "all" : String(pageSize)}
+              >
+                <option value="25">25 / hal</option>
+                <option value="50">50 / hal</option>
+                <option value="100">100 / hal</option>
+                <option value="250">250 / hal</option>
+                <option value="all">Semua</option>
+              </select>
+              {!showAllRows && totalPages > 1 && (
+                <div className="flex items-center gap-1">
+                  <Button
+                    className="size-6 p-0"
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    size="sm"
+                    variant="outline"
+                  >
+                    <ChevronLeft size={11} />
+                  </Button>
+                  <span className="font-mono text-[10px]">
+                    {safePage}/{totalPages}
+                  </span>
+                  <Button
+                    className="size-6 p-0"
+                    disabled={safePage >= totalPages}
+                    onClick={() =>
+                      setCurrentPage((p) => Math.min(totalPages, p + 1))
+                    }
+                    size="sm"
+                    variant="outline"
+                  >
+                    <ChevronRight size={11} />
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
           {queryResults && (
             <span className="font-mono">
               Total {queryResults.rowCount} baris

@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-07",
+  "type": "improvement",
+  "status": "published",
+  "project": {
+    "name": "xphpMyAdmin — Pengelola Koneksi Database Remote"
+  },
+  "title": {
+    "id": "Optimasi Kecepatan Koneksi, Pemuatan Data, dan Responsivitas Aplikasi",
+    "en": "Connection Speed, Data Loading, and App Responsiveness Optimization"
+  },
+  "body": {
+    "id": "Aplikasi kini terasa jauh lebih cepat, ringan, dan mulus sejak pertama dibuka hingga saat mengelola basis data berukuran besar. Penundaan berulang saat berpindah tabel atau menjalankan perintah beruntun telah dipangkas secara menyeluruh.",
+    "en": "The application now feels significantly faster, lighter, and smoother from initial launch to managing large databases. Repeated delays when switching tables or running consecutive queries have been thoroughly eliminated."
+  },
+  "items": [
+    {
+      "type": "improvement",
+      "id": "Penggunaan ulang jalur koneksi server dan terowongan aman sehingga setiap perintah berjalan instan tanpa menunggu sambung ulang dari awal.",
+      "en": "Reuses active server and secure tunnel connections so every command runs instantly without waiting to reconnect from scratch."
+    },
+    {
+      "type": "fix",
+      "id": "Menghilangkan pemuatan ganda saat berpindah basis data dan memastikan jalur koneksi yang gagal selalu dibersihkan dengan aman.",
+      "en": "Eliminated duplicate loading when switching databases and ensured failed connections are always cleaned up safely."
+    },
+    {
+      "type": "improvement",
+      "id": "Pembagian halaman otomatis pada tampilan hasil kueri agar ratusan hingga ribuan baris data tetap mulus digulir tanpa membekukan layar.",
+      "en": "Automatic pagination in the query results view so hundreds to thousands of rows scroll smoothly without freezing the screen."
+    },
+    {
+      "type": "improvement",
+      "id": "Pembukaan jendela aplikasi lebih cepat dan bebas kedipan layar berkat pemuatan fitur sekunder sesuai kebutuhan.",
+      "en": "Faster, flicker-free application startup by loading secondary views and charts only when needed."
+    }
+  ]
+}

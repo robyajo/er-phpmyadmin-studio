@@ -116,7 +116,6 @@ const config: ForgeConfig = {
       name: "@electron-forge/publisher-github",
     },
   ],
-  rebuildConfig: {},
 };
 
 export default config;

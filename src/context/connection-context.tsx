@@ -1,5 +1,13 @@
 import type React from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ActiveTabItem } from "@/components/workspace/types";
 import {
   getStoredPasswords,
@@ -47,6 +55,9 @@ export function ConnectionProvider({
     return getStoredPasswords();
   });
 
+  const savedPasswordsRef = useRef(savedPasswords);
+  savedPasswordsRef.current = savedPasswords;
+
   useEffect(() => {
     setStoredPasswords(savedPasswords);
   }, [savedPasswords]);
@@ -64,7 +75,7 @@ export function ConnectionProvider({
 
     // Sync any embedded passwords to savedPasswords map
     let hasNew = false;
-    const nextPasswords = { ...savedPasswords };
+    const nextPasswords = { ...savedPasswordsRef.current };
     for (const p of profiles) {
       if (p.id && p.password && nextPasswords[p.id] !== p.password) {
         nextPasswords[p.id] = p.password;
@@ -73,7 +84,6 @@ export function ConnectionProvider({
     }
     if (hasNew) {
       setSavedPasswords(nextPasswords);
-      setStoredPasswords(nextPasswords);
     }
   }, [profiles]);
 
@@ -91,12 +101,12 @@ export function ConnectionProvider({
     };
   }, []);
 
-  const mergeProfiles = (incoming: Profile[]) => {
+  const mergeProfiles = useCallback((incoming: Profile[]) => {
     if (!incoming || incoming.length === 0) return;
     setProfiles((prev) => mergeProfilesLists(prev, incoming));
-  };
+  }, []);
 
-  const addTab = (tab: ActiveTabItem) => {
+  const addTab = useCallback((tab: ActiveTabItem) => {
     setActiveTabs((prev) => {
       if (prev.find((t) => t.id === tab.id)) {
         return prev;
@@ -104,34 +114,47 @@ export function ConnectionProvider({
       return [...prev, tab];
     });
     setActiveTabId(tab.id);
-  };
+  }, []);
 
-  const closeTab = (tabId: string) => {
+  const closeTab = useCallback((tabId: string) => {
     if (tabId === "tab-home") {
       return;
     }
     setActiveTabs((prev) => prev.filter((t) => t.id !== tabId));
-  };
+  }, []);
+
+  const contextValue = useMemo(
+    () => ({
+      activeTabId,
+      activeTabs,
+      addTab,
+      closeTab,
+      isSidebarCollapsed,
+      mergeProfiles,
+      profiles,
+      savedPasswords,
+      searchQuery,
+      setActiveTabId,
+      setIsSidebarCollapsed,
+      setProfiles,
+      setSavedPasswords,
+      setSearchQuery,
+    }),
+    [
+      activeTabId,
+      activeTabs,
+      addTab,
+      closeTab,
+      isSidebarCollapsed,
+      mergeProfiles,
+      profiles,
+      savedPasswords,
+      searchQuery,
+    ]
+  );
 
   return (
-    <ConnectionContext.Provider
-      value={{
-        activeTabId,
-        activeTabs,
-        addTab,
-        closeTab,
-        isSidebarCollapsed,
-        mergeProfiles,
-        profiles,
-        savedPasswords,
-        searchQuery,
-        setActiveTabId,
-        setIsSidebarCollapsed,
-        setProfiles,
-        setSavedPasswords,
-        setSearchQuery,
-      }}
-    >
+    <ConnectionContext.Provider value={contextValue}>
       {children}
     </ConnectionContext.Provider>
   );

@@ -1,14 +1,19 @@
 import { createRootRoute, Outlet, useNavigate } from "@tanstack/react-router";
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 import type React from "react";
-import { Activity, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { Download, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { APP_VERSION } from "@/components/app-logo";
 import { AuthGate } from "@/components/auth/auth-gate";
-import { CloudSyncModal } from "@/components/workspace/modals/cloud-sync-modal";
 import { WorkspaceHeader } from "@/components/workspace/workspace-header";
+
+const CloudSyncModal = lazy(() =>
+  import("@/components/workspace/modals/cloud-sync-modal").then((m) => ({
+    default: m.CloudSyncModal,
+  }))
+);
 import { inDevelopment } from "@/constants";
 import {
   CloudSyncProvider,
@@ -283,10 +288,14 @@ function AppShell() {
         <Outlet />
       </div>
 
-      <CloudSyncModal
-        isOpen={isCloudSyncOpen}
-        onClose={() => setIsCloudSyncOpen(false)}
-      />
+      {isCloudSyncOpen && (
+        <Suspense fallback={null}>
+          <CloudSyncModal
+            isOpen={isCloudSyncOpen}
+            onClose={() => setIsCloudSyncOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
