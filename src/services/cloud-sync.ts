@@ -1020,6 +1020,75 @@ export function importCloudBackupJson(
 }
 
 // -------------------------------------------------------------
+// Sync Token & Error Helpers
+// -------------------------------------------------------------
+interface DecodedSyncToken {
+  email?: string;
+  exp?: number;
+  plan?: string;
+  userId?: string;
+}
+
+function decodeSignedTokenPayload(rawToken: string): DecodedSyncToken | null {
+  try {
+    const parts = rawToken.split(".");
+    if (parts.length < 2 || !parts[0]) return null;
+    const base64 = parts[0].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const jsonStr =
+      typeof Buffer !== "undefined"
+        ? Buffer.from(padded, "base64").toString("utf-8")
+        : atob(padded);
+    const parsed = JSON.parse(jsonStr);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function resolveEffectiveClientSyncKey(
+  tokenOverride?: string,
+  configOverride?: CloudSyncConfig
+): { authToken: string; syncKey: string } {
+  const config = configOverride || getCloudSyncConfig();
+  const rawToken = (
+    tokenOverride ||
+    config.apiToken ||
+    config.userId ||
+    config.userEmail ||
+    "user_pro_sync"
+  ).trim();
+
+  const decoded = decodeSignedTokenPayload(rawToken);
+  const isExpired =
+    Boolean(decoded?.exp) && Date.now() > Number(decoded?.exp);
+
+  // If signed token is expired (or raw key exceeds sync_profiles.sync_key VARCHAR(255) without valid signature),
+  // fall back to stable userId/email so backend doesn't treat a 274-char expired JWT as literal sync_key.
+  if (isExpired || (!decoded && rawToken.length > 255)) {
+    const fallbackKey = String(
+      decoded?.userId ||
+        config.userId ||
+        decoded?.email ||
+        config.userEmail ||
+        rawToken
+    )
+      .trim()
+      .slice(0, 255);
+    return { authToken: fallbackKey, syncKey: fallbackKey };
+  }
+
+  return { authToken: rawToken, syncKey: rawToken };
+}
+
+function formatCloudSyncError(rawMessage: string): string {
+  if (/Failed query:\s*select/i.test(rawMessage) || /Failed query:/i.test(rawMessage)) {
+    return "Server Cloud Sync gagal mengakses database Neon (Failed query pada backend). Pastikan konfigurasi NEON_DATABASE_URL di server backend aktif dan valid.";
+  }
+  return rawMessage;
+}
+
+// -------------------------------------------------------------
 // er-backend Integration: PUSH (/api/sync/push)
 // -------------------------------------------------------------
 export async function syncWithCloudBackend(
@@ -1042,7 +1111,7 @@ export async function syncWithCloudBackend(
   }
   const resolvedProfiles =
     profiles && profiles.length > 0 ? profiles : getStoredProfiles();
-  const token = (tokenOverride || config.apiToken || config.userEmail || "user_pro_sync").trim();
+  const { authToken, syncKey } = resolveEffectiveClientSyncKey(tokenOverride, config);
   const baseEndpoint = normalizeCloudEndpoint(endpointOverride || config.apiEndpoint);
   const pushUrl = baseEndpoint.endsWith("/push") ? baseEndpoint : `${baseEndpoint}/push`;
   const snapshot = buildCloudSyncSnapshot(resolvedProfiles);
@@ -1053,16 +1122,16 @@ export async function syncWithCloudBackend(
     const payload: ErBackendPushPayload = {
       data: snapshot,
       device: snapshot.metadata.deviceName,
-      syncKey: token,
+      syncKey,
       timestamp: Date.now(),
     };
 
     const response = await fetch(pushUrl, {
       body: JSON.stringify(payload),
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${authToken}`,
         "Content-Type": "application/json",
-        "X-Sync-Key": token,
+        "X-Sync-Key": syncKey,
       },
       method: "POST",
     });
@@ -1103,7 +1172,7 @@ export async function syncWithCloudBackend(
       syncedItems: snapshot.metadata.totalActions + snapshot.metadata.totalQueries,
     };
   } catch (err: any) {
-    const msg = err?.message || String(err);
+    const msg = formatCloudSyncError(err?.message || String(err));
     updateCloudSyncConfig({
       lastErrorMessage: msg,
       status: "error",
@@ -1206,17 +1275,17 @@ export async function pullFromCloudBackend(
       success: false,
     };
   }
-  const token = (tokenOverride || config.apiToken || config.userEmail || "user_pro_sync").trim();
+  const { authToken, syncKey } = resolveEffectiveClientSyncKey(tokenOverride, config);
   const baseEndpoint = normalizeCloudEndpoint(endpointOverride || config.apiEndpoint);
   const pullUrl = baseEndpoint.endsWith("/pull") ? baseEndpoint : `${baseEndpoint}/pull`;
 
   try {
     const response = await fetch(pullUrl, {
-      body: JSON.stringify({ syncKey: token }),
+      body: JSON.stringify({ syncKey }),
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${authToken}`,
         "Content-Type": "application/json",
-        "X-Sync-Key": token,
+        "X-Sync-Key": syncKey,
       },
       method: "POST",
     });
@@ -1252,7 +1321,7 @@ export async function pullFromCloudBackend(
     };
   } catch (err: any) {
     return {
-      error: err?.message || String(err),
+      error: formatCloudSyncError(err?.message || String(err)),
       success: false,
     };
   }
@@ -1278,7 +1347,7 @@ export async function mergeWithCloudBackend(
       success: false,
     };
   }
-  const token = (tokenOverride || config.apiToken || config.userEmail || "user_pro_sync").trim();
+  const { authToken, syncKey } = resolveEffectiveClientSyncKey(tokenOverride, config);
   const baseEndpoint = normalizeCloudEndpoint(endpointOverride || config.apiEndpoint);
   const mergeUrl = baseEndpoint.endsWith("/merge") ? baseEndpoint : `${baseEndpoint}/merge`;
   const snapshot = buildCloudSyncSnapshot(profiles);
@@ -1288,12 +1357,12 @@ export async function mergeWithCloudBackend(
       body: JSON.stringify({
         data: snapshot,
         device: snapshot.metadata.deviceName,
-        syncKey: token,
+        syncKey,
       }),
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${authToken}`,
         "Content-Type": "application/json",
-        "X-Sync-Key": token,
+        "X-Sync-Key": syncKey,
       },
       method: "POST",
     });
@@ -1320,7 +1389,7 @@ export async function mergeWithCloudBackend(
     };
   } catch (err: any) {
     return {
-      error: err?.message || String(err),
+      error: formatCloudSyncError(err?.message || String(err)),
       success: false,
     };
   }

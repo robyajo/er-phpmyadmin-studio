@@ -33,6 +33,16 @@
       "type": "improvement",
       "id": "Pembukaan jendela aplikasi lebih cepat dan bebas kedipan layar berkat pemuatan fitur sekunder sesuai kebutuhan.",
       "en": "Faster, flicker-free application startup by loading secondary views and charts only when needed."
+    },
+    {
+      "type": "fix",
+      "id": "Penanganan kunci identitas sinkronisasi awan saat masa sesi habis serta pesan kendala sinkronisasi yang lebih jelas dan mudah dipahami.",
+      "en": "Handled cloud sync identity keys gracefully when sessions expire and provided clearer, user-friendly sync error messages."
+    },
+    {
+      "type": "fix",
+      "id": "Penyegaran daftar basis data dan status server kini tetap berjalan normal meskipun nama basis data bawaan pada profil belum ada atau sudah dihapus di server.",
+      "en": "Refreshing database lists and server status now works reliably even when the default database configured on a profile does not exist or has been removed on the server."
     }
   ]
 }

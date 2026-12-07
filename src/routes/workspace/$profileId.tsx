@@ -413,7 +413,7 @@ export function WorkspaceStudioPage() {
     const activeProfile = profileRef.current;
     const passwords = savedPasswordsRef.current;
     return {
-      database: targetDb || activeProfile?.database || undefined,
+      database: targetDb || undefined,
       host: activeProfile?.host || "127.0.0.1",
       method: activeProfile?.method || "direct",
       password:
@@ -425,6 +425,25 @@ export function WorkspaceStudioPage() {
       user: activeProfile?.username || "root",
     };
   }, []);
+
+  const pickPreferredDatabase = useCallback(
+    (databases: string[], preferred?: string): string => {
+      if (preferred && databases.includes(preferred)) {
+        return preferred;
+      }
+      const systemDbs = new Set([
+        "information_schema",
+        "mysql",
+        "performance_schema",
+        "sys",
+      ]);
+      const firstUserDb = databases.find(
+        (db) => !systemDbs.has(db.toLowerCase())
+      );
+      return firstUserDb || databases[0] || "";
+    },
+    []
+  );
 
   const loadDatabaseTables = useCallback(
     async (dbName: string, force = false) => {
@@ -487,22 +506,38 @@ export function WorkspaceStudioPage() {
         if (cancelled) return;
         if (res.ok && res.databases && res.databases.length > 0) {
           setAvailableDatabases(res.databases);
-          if (!currentSelectedDbRef.current) {
-            setCurrentSelectedDatabase(res.databases[0]);
+          const resolvedDb = pickPreferredDatabase(
+            res.databases,
+            currentSelectedDbRef.current
+          );
+          if (resolvedDb && resolvedDb !== currentSelectedDbRef.current) {
+            setCurrentSelectedDatabase(resolvedDb);
           }
+        } else if (res.ok) {
+          setAvailableDatabases([]);
+          setCurrentSelectedDatabase("");
+          setDatabaseTables([]);
         } else {
           // Fallback demo databases (db_camp, db_hono_api) jika koneksi live belum terhubung atau perlu password
           setAvailableDatabases(FALLBACK_DATABASES);
-          if (!currentSelectedDbRef.current) {
-            setCurrentSelectedDatabase(FALLBACK_DATABASES[0]);
+          const resolvedFallback = pickPreferredDatabase(
+            FALLBACK_DATABASES,
+            currentSelectedDbRef.current
+          );
+          if (resolvedFallback !== currentSelectedDbRef.current) {
+            setCurrentSelectedDatabase(resolvedFallback);
           }
         }
       } catch (err: any) {
         if (cancelled) return;
         console.warn("Gagal memuat basis data awal:", err);
         setAvailableDatabases(FALLBACK_DATABASES);
-        if (!currentSelectedDbRef.current) {
-          setCurrentSelectedDatabase(FALLBACK_DATABASES[0]);
+        const resolvedFallback = pickPreferredDatabase(
+          FALLBACK_DATABASES,
+          currentSelectedDbRef.current
+        );
+        if (resolvedFallback !== currentSelectedDbRef.current) {
+          setCurrentSelectedDatabase(resolvedFallback);
         }
       }
     };
@@ -510,13 +545,25 @@ export function WorkspaceStudioPage() {
     return () => {
       cancelled = true;
     };
-  }, [getConnParams, profileConnKey]);
+  }, [getConnParams, pickPreferredDatabase, profileConnKey]);
 
-  // Muat tabel otomatis saat database aktif berubah (dilewati jika sudah dimuat oleh handleSelectDatabase)
+  // Muat tabel otomatis hanya setelah daftar database terverifikasi dan database aktif valid
   useEffect(() => {
-    if (!profileConnKey || !currentSelectedDatabase) return;
+    if (
+      !profileConnKey ||
+      !currentSelectedDatabase ||
+      availableDatabases.length === 0 ||
+      !availableDatabases.includes(currentSelectedDatabase)
+    ) {
+      return;
+    }
     void loadDatabaseTables(currentSelectedDatabase, false);
-  }, [currentSelectedDatabase, loadDatabaseTables, profileConnKey]);
+  }, [
+    availableDatabases,
+    currentSelectedDatabase,
+    loadDatabaseTables,
+    profileConnKey,
+  ]);
 
   const handleSelectDatabase = async (dbName: string) => {
     setCurrentSelectedDatabase(dbName);
@@ -1334,6 +1381,13 @@ export function WorkspaceStudioPage() {
       const res = await fetchDatabases(connParams);
       if (res.ok) {
         setAvailableDatabases(res.databases);
+        const resolvedDb = pickPreferredDatabase(
+          res.databases,
+          currentSelectedDatabase
+        );
+        if (resolvedDb !== currentSelectedDatabase) {
+          setCurrentSelectedDatabase(resolvedDb);
+        }
         toast.success("Daftar basis data berhasil diperbarui.");
       } else {
         toast.error("Gagal menyegarkan basis data", { description: res.error });

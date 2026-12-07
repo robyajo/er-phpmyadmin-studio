@@ -10,6 +10,13 @@ const { createConnectionMock, sshClientsCreated } = vi.hoisted(() => ({
   }>,
 }));
 
+vi.mock("electron", () => ({
+  dialog: {
+    showOpenDialog: vi.fn(),
+    showSaveDialog: vi.fn(),
+  },
+}));
+
 vi.mock("mysql2/promise", () => ({
   default: {
     createConnection: (...args: any[]) => createConnectionMock(...args),
@@ -69,6 +76,8 @@ import {
   getDatabasePoolStats,
   withDatabaseConnection,
 } from "@/ipc/database/connection-helper";
+import { call } from "@orpc/server";
+import { getDatabases } from "@/ipc/database/handlers";
 
 function makeMockConn() {
   return {
@@ -78,7 +87,7 @@ function makeMockConn() {
     destroy: vi.fn(),
     end: vi.fn(async () => {}),
     ping: vi.fn(async () => {}),
-    query: vi.fn(async () => [[{ ok: 1 }], []]),
+    query: vi.fn(async (): Promise<[any[], any[]]> => [[{ ok: 1 }], []]),
   };
 }
 
@@ -204,5 +213,32 @@ describe("Database & SSH Connection Pooling", () => {
     await closeAllDatabaseConnections();
     expect(getDatabasePoolStats().idleMysqlConnections).toBe(0);
     expect(getDatabasePoolStats().openSshTunnels).toBe(0);
+  });
+
+  it("connects without pre-selecting a potentially missing default database when listing databases (getDatabases)", async () => {
+    createConnectionMock.mockImplementation(async (cfg: any) => {
+      if (cfg.database === "dev_store") {
+        throw new Error("Unknown database 'dev_store'");
+      }
+      const conn = makeMockConn();
+      conn.query.mockResolvedValueOnce([
+        [{ Database: "information_schema" }, { Database: "my_local_app" }],
+        [],
+      ]);
+      return conn;
+    });
+
+    const res = await call(getDatabases, {
+      database: "dev_store",
+      host: "127.0.0.1",
+      method: "direct",
+      password: "",
+      port: 3306,
+      ssh: null,
+      user: "root",
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.databases).toEqual(["information_schema", "my_local_app"]);
   });
 });

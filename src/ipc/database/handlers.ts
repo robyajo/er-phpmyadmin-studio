@@ -86,7 +86,7 @@ export const getDatabases = os
   .handler(async ({ input }) => {
     try {
       return await withDatabaseConnection(
-        input,
+        { ...input, database: undefined },
         { timeoutMs: 10000 },
         async (conn) => {
           const [rows] = await conn.query("SHOW DATABASES;");
@@ -831,7 +831,7 @@ export const getServerStatus = os
   .handler(async ({ input }) => {
     try {
       const [statusRows, processRows] = await withDatabaseConnection(
-        input,
+        { ...input, database: undefined },
         { timeoutMs: 8000 },
         async (conn) => {
           return Promise.all([
@@ -895,7 +895,7 @@ export const getUserAccounts = os
   .handler(async ({ input }) => {
     try {
       const users = await withDatabaseConnection(
-        input,
+        { ...input, database: undefined },
         { timeoutMs: 8000 },
         async (conn) => {
           let list: Array<{
@@ -951,7 +951,7 @@ export const getServerVariables = os
   .handler(async ({ input }) => {
     try {
       const [rows] = await withDatabaseConnection(
-        input,
+        { ...input, database: undefined },
         { timeoutMs: 8000 },
         (conn) => conn.query("SHOW GLOBAL VARIABLES;")
       );
@@ -977,7 +977,7 @@ export const getServerEngines = os
   .handler(async ({ input }) => {
     try {
       const [rows] = await withDatabaseConnection(
-        input,
+        { ...input, database: undefined },
         { timeoutMs: 8000 },
         (conn) => conn.query("SHOW ENGINES;")
       );
@@ -1014,7 +1014,7 @@ export const getServerCharsets = os
   .handler(async ({ input }) => {
     try {
       const [rows] = await withDatabaseConnection(
-        input,
+        { ...input, database: undefined },
         { timeoutMs: 8000 },
         (conn) => conn.query("SHOW CHARACTER SET;")
       );
@@ -1049,7 +1049,7 @@ export const getServerPlugins = os
   .handler(async ({ input }) => {
     try {
       const [rows] = await withDatabaseConnection(
-        input,
+        { ...input, database: undefined },
         { timeoutMs: 8000 },
         (conn) => conn.query("SHOW PLUGINS;")
       );
@@ -1087,7 +1087,7 @@ export const createDatabase = os
         ? ` COLLATE ${input.collation}`
         : "";
       await withDatabaseConnection(
-        input.connection,
+        { ...input.connection, database: undefined },
         { timeoutMs: 8000 },
         (conn) => conn.query(`CREATE DATABASE \`${input.name}\`${collationClause};`)
       );
@@ -1107,7 +1107,7 @@ export const dropDatabase = os
   .handler(async ({ input }) => {
     try {
       await withDatabaseConnection(
-        input.connection,
+        { ...input.connection, database: undefined },
         { timeoutMs: 8000 },
         (conn) => conn.query(`DROP DATABASE \`${input.name}\`;`)
       );

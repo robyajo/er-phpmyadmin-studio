@@ -432,4 +432,48 @@ describe("Cloud Sync & State Journaling (er-backend)", () => {
     expect(guestSnapshot.metadata.userEmail).toBeUndefined();
     expect(getStoredJournal().some((j) => j.database === "pro_unique_db")).toBe(false);
   });
+
+  it("extracts stable userId from expired >255-char signed token and formats backend Failed query errors cleanly", async () => {
+    const expiredPayload = Buffer.from(
+      JSON.stringify({
+        billingCycle: "annual",
+        email: "pro@xphpmyadmin.dev",
+        exp: 1000, // expired
+        maxVaults: 10,
+        name: "Pro Developer User",
+        plan: "pro",
+        role: "user",
+        userId: "usr_tester_pro",
+      })
+    ).toString("base64url");
+    const expiredJwt = `${expiredPayload}.1MHPxvopNxRj-PshbkpY5dchAu9cnc0u4nlnZhP_IXA`;
+    expect(expiredJwt.length).toBeGreaterThan(255);
+
+    const mockFetch = vi.fn().mockResolvedValueOnce({
+      json: async () => ({
+        error:
+          'Failed query: select "sync_key" from "sync_profiles" where "sync_profiles"."sync_key" = $1 limit $2\nparams: usr_tester_pro,1',
+        success: false,
+      }),
+      ok: false,
+      status: 500,
+    });
+    vi.stubGlobal("fetch", mockFetch);
+
+    updateCloudSyncConfig({
+      apiToken: expiredJwt,
+      subscriptionTier: "pro",
+      userEmail: "pro@xphpmyadmin.dev",
+      userId: "usr_tester_pro",
+    });
+
+    const res = await syncWithCloudBackend(MOCK_PROFILES);
+    expect(res.success).toBe(false);
+    expect(res.error).toContain("NEON_DATABASE_URL");
+
+    const [, fetchInit] = mockFetch.mock.calls[0];
+    const sentBody = JSON.parse(fetchInit.body);
+    expect(sentBody.syncKey).toBe("usr_tester_pro");
+    expect(sentBody.syncKey.length).toBeLessThanOrEqual(255);
+  });
 });
